@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Atur kata sandi · Scoring Archery</title>
+    <title>Atur kata sandi · ARCHERYOU</title>
     <style>
         body { font-family: system-ui, sans-serif; background: #02150e; color: #eef7f2; margin: 0; padding: 32px 20px; }
         main { max-width: 360px; margin: 0 auto; }
@@ -19,7 +19,7 @@
 <main>
     @if ($done)
         <h1>Kata sandi sudah diganti</h1>
-        <p>Buka aplikasi Scoring Archery lalu masuk dengan kata sandi baru.</p>
+        <p>Buka aplikasi ARCHERYOU lalu masuk dengan kata sandi baru.</p>
     @else
         <h1>Atur kata sandi baru</h1>
         <p>Akun {{ $user->name }}</p>
