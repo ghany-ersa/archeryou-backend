@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Atur kata sandi · ARCHERYOU</title>
+    <link rel="icon" type="image/png" href="{{ asset('brand/favicon.png') }}">
     <style>
         body { font-family: system-ui, sans-serif; background: #02150e; color: #eef7f2; margin: 0; padding: 32px 20px; }
         main { max-width: 360px; margin: 0 auto; }
+        .brand { display: block; height: 40px; width: auto; margin-bottom: 24px; }
         label { display: block; margin: 16px 0 6px; }
         input, button { box-sizing: border-box; width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; }
         input { background: #0b241b; color: inherit; border: 1px solid #2c5142; }
@@ -17,6 +19,7 @@
 </head>
 <body>
 <main>
+    <img class="brand" src="{{ asset('brand/logo-horizontal.png') }}" alt="ARCHERYOU">
     @if ($done)
         <h1>Kata sandi sudah diganti</h1>
         <p>Buka aplikasi ARCHERYOU lalu masuk dengan kata sandi baru.</p>

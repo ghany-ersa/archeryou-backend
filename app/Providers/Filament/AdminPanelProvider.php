@@ -28,8 +28,14 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->brandName('ARCHERYOU')
+            // Aset dibuat oleh scripts/generate-brand-assets.py dari shared/logo.jpeg.
+            ->brandLogo(asset('brand/logo-horizontal-light.png'))
+            ->darkModeBrandLogo(asset('brand/logo-horizontal.png'))
+            ->brandLogoHeight('2.25rem')
+            ->favicon(asset('brand/favicon.png'))
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::hex('#72B67A'),
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
