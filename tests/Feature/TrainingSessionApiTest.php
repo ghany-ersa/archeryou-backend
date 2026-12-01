@@ -3,7 +3,6 @@
 use App\Models\End;
 use App\Models\ScoreAuditLog;
 use App\Models\TrainingSession;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
@@ -13,17 +12,17 @@ function arrows(array $labels): array
 }
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->athlete = makeAthlete();
     Sanctum::actingAs($this->athlete->user);
     $this->id = (string) Str::uuid7();
-    $this->body = ['id' => $this->id, 'round_template_code' => 'wa_720_70m', 'date' => '2026-12-01'];
+    $this->body = ['id' => $this->id, 'round_template_code' => 'horsebow_20m_10ring', 'date' => '2026-12-01'];
 });
 
 it('creates a session once per client id', function () {
     $this->postJson('/api/training-sessions', $this->body)->assertCreated()
         ->assertJsonPath('data.id', $this->id)
-        ->assertJsonPath('data.round_template_code', 'wa_720_70m')
+        ->assertJsonPath('data.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonPath('data.ends', []);
 
     // A retry after a lost response returns the same session instead of a duplicate.

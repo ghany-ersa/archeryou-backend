@@ -1,13 +1,12 @@
 <?php
 
 use App\Models\Club;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
     $this->travelTo('2026-11-30 08:00:00');
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->clubA = Club::create(['name' => 'Klub A']);
     $this->clubB = Club::create(['name' => 'Klub B']);
     clubTemplate($this->clubA, 'a_18m');
@@ -21,8 +20,8 @@ it('scopes the catalog to global and own club items', function (string $who) {
     $templates = $this->getJson('/api/round-templates')->assertOk()->json('data.*.code');
     $profiles = $this->getJson('/api/scoring-profiles')->assertOk()->json('data.*.code');
 
-    expect($templates)->toContain('wa_720_70m', 'a_18m')->not->toContain('b_18m')
-        ->and($profiles)->toContain('wa_10ring', 'a_18m_face')->not->toContain('b_18m_face');
+    expect($templates)->toContain('horsebow_20m_10ring', 'a_18m')->not->toContain('b_18m')
+        ->and($profiles)->toContain('face1_10', 'a_18m_face')->not->toContain('b_18m_face');
 })->with(['athlete', 'coach']);
 
 it('returns only global catalog items for users without a club', function () {
@@ -54,14 +53,14 @@ it('lets coaches and club admins read their club athletes', function (string $ro
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0', [
             'id' => $this->athlete->id, 'name' => $this->athlete->name, 'gender' => 'F', 'birth_year' => 2009,
-            'division' => 'Recurve', 'sessions_count' => 1, 'division_code' => 'recurve',
+            'division' => 'Horsebow', 'sessions_count' => 1, 'division_code' => 'horsebow',
             'age' => 17, 'age_class_code' => 'u18', 'last_session_date' => '2026-11-30',
         ]);
 
     $this->getJson("/api/club/athletes/{$this->athlete->id}/training-sessions")->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $sessionId)
-        ->assertJsonPath('data.0.round_template_code', 'wa_720_70m')
+        ->assertJsonPath('data.0.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonPath('data.0.ends.0.arrows.0.label', 'X');
 })->with(['coach', 'club_admin']);
 

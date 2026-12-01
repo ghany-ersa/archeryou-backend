@@ -4,13 +4,12 @@ use App\Models\Club;
 use App\Models\ClubSession;
 use App\Models\ClubSessionAttendance;
 use App\Models\TrainingSession;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
     $this->travelTo('2026-11-30 08:00:00');
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->clubA = Club::create(['name' => 'Klub A']);
     $this->clubB = Club::create(['name' => 'Klub B']);
     $this->coach = staff('coach', $this->clubA);
@@ -28,12 +27,12 @@ function createSession(string $id, array $overrides = []): array
 }
 
 it('creates a pertemuan with every athlete on the attendance list', function () {
-    $this->postJson('/api/club/sessions', createSession($this->id, ['round_template_code' => 'wa_720_70m']))
+    $this->postJson('/api/club/sessions', createSession($this->id, ['round_template_code' => 'horsebow_20m_10ring']))
         ->assertOk()
         ->assertJsonPath('data.id', $this->id)
         ->assertJsonPath('data.date', '2026-11-28')
         ->assertJsonPath('data.title', 'Latihan Rutin')
-        ->assertJsonPath('data.round_template_code', 'wa_720_70m')
+        ->assertJsonPath('data.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonCount(2, 'data.attendance')
         ->assertJsonPath('data.attendance.0', [
             'athlete_id' => $this->budi->id, 'athlete_name' => 'Budi', 'status' => 'absent',
@@ -66,9 +65,9 @@ it('patches only the fields that are sent', function () {
         ->assertJsonPath('data.title', 'Latihan Rutin')
         ->assertJsonPath('data.note', 'Catatan awal');
 
-    $this->patchJson("/api/club/sessions/{$this->id}", ['title' => null, 'round_template_code' => 'wa_720_70m'])->assertOk()
+    $this->patchJson("/api/club/sessions/{$this->id}", ['title' => null, 'round_template_code' => 'horsebow_20m_10ring'])->assertOk()
         ->assertJsonPath('data.title', null)
-        ->assertJsonPath('data.round_template_code', 'wa_720_70m');
+        ->assertJsonPath('data.round_template_code', 'horsebow_20m_10ring');
 });
 
 it('replaces the whole attendance list, dropping entries that are left out', function () {
@@ -204,7 +203,7 @@ it('returns the club_session_id on pull', function () {
 });
 
 it('lets an athlete read their own pertemuan list read-only', function () {
-    $this->postJson('/api/club/sessions', createSession($this->id, ['round_template_code' => 'wa_720_70m']))->assertOk();
+    $this->postJson('/api/club/sessions', createSession($this->id, ['round_template_code' => 'horsebow_20m_10ring']))->assertOk();
     $this->putJson("/api/club/sessions/{$this->id}/attendance", ['entries' => [
         ['athlete_id' => $this->budi->id, 'status' => 'late', 'coach_note' => 'Terlambat 10 menit'],
     ]])->assertOk();
@@ -217,7 +216,7 @@ it('lets an athlete read their own pertemuan list read-only', function () {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0', [
             'id' => $this->id, 'date' => '2026-11-28', 'title' => 'Latihan Rutin', 'note' => null,
-            'round_template_code' => 'wa_720_70m', 'my_status' => 'late', 'my_coach_note' => 'Terlambat 10 menit',
+            'round_template_code' => 'horsebow_20m_10ring', 'my_status' => 'late', 'my_coach_note' => 'Terlambat 10 menit',
             'my_training_session_id' => $sessionId,
         ]);
 

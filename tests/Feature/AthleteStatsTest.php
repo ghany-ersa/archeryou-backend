@@ -1,11 +1,10 @@
 <?php
 
 use App\Models\Club;
-use Database\Seeders\ScoringDataSeeder;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->club = Club::create(['name' => 'Klub A']);
     $this->athlete = makeAthlete($this->club->id);
     $this->url = "/api/club/athletes/{$this->athlete->id}/stats";
@@ -17,7 +16,7 @@ it('computes per-session figures from the arrows', function () {
 
     $this->getJson($this->url)->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.round_template_code', 'wa_720_70m')
+        ->assertJsonPath('data.0.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonPath('data.0.sessions_count', 1)
         ->assertJsonPath('data.0.sessions.0.date', '2026-11-01')
         ->assertJsonPath('data.0.sessions.0.total', 44)       // 28 + 16
@@ -59,13 +58,13 @@ it('reports no trend until there are more than five sessions', function () {
 });
 
 it('groups by round template, most used first', function () {
-    makeSession($this->athlete, '2026-11-01', [['9']], 'wa_720_70m');
-    makeSession($this->athlete, '2026-11-02', [['9']], 'wa_720_70m');
-    makeSession($this->athlete, '2026-11-03', [['9']], 'wa_indoor_18m');
+    makeSession($this->athlete, '2026-11-01', [['9']], 'horsebow_20m_10ring');
+    makeSession($this->athlete, '2026-11-02', [['9']], 'horsebow_20m_10ring');
+    makeSession($this->athlete, '2026-11-03', [['9']], 'horsebow_10m_10ring');
     Sanctum::actingAs(staff('coach', $this->club));
 
     expect($this->getJson($this->url)->assertOk()->json('data.*.round_template_code'))
-        ->toBe(['wa_720_70m', 'wa_indoor_18m']);
+        ->toBe(['horsebow_20m_10ring', 'horsebow_10m_10ring']);
 });
 
 it('skips sessions without arrows and sessions that were deleted', function () {

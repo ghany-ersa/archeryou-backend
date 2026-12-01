@@ -4,7 +4,6 @@ use App\Filament\Resources\Athletes\Pages\ManageAthletes;
 use App\Models\Athlete;
 use App\Models\Club;
 use App\Models\User;
-use Database\Seeders\DemoSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -111,15 +110,15 @@ it('limits password attempts for one account', function () {
 });
 
 it('lets a club-less athlete record a session with a global template', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $token = $this->postJson('/api/auth/register', registration())->json('token');
 
     $codes = $this->withToken($token)->getJson('/api/round-templates')->assertOk()->json('data.*.code');
-    expect($codes)->toContain('wa_720_70m')->not->toContain('klub_demo_18m');
+    expect($codes)->toContain('horsebow_20m_10ring')->not->toContain('klub_demo_18m');
 
     $id = (string) Str::uuid();
     $this->withToken($token)->postJson('/api/training-sessions', [
-        'id' => $id, 'round_template_code' => 'wa_720_70m', 'date' => '2026-12-01',
+        'id' => $id, 'round_template_code' => 'horsebow_20m_10ring', 'date' => '2026-12-01',
     ])->assertCreated();
     $this->withToken($token)->putJson("/api/training-sessions/$id/ends/1", [
         'base_version' => 0, 'arrows' => [['idx' => 0, 'label' => '10']],

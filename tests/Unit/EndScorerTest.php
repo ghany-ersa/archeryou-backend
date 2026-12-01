@@ -12,5 +12,5 @@ it('scores shared end fixtures', function (array $case) use ($profiles) {
 })->with(array_combine(array_column($cases, 'name'), array_map(fn ($c) => [$c], $cases)));
 
 it('rejects unknown labels', function () use ($profiles) {
-    (new EndScorer($profiles['perdana_5']))->score(['X']);
+    (new EndScorer($profiles['face1_5']))->score(['X']);
 })->throws(InvalidArgumentException::class);

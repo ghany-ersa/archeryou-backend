@@ -6,12 +6,12 @@ use App\Models\Club;
 use App\Models\Division;
 use App\Models\RoundTemplate;
 use App\Models\TargetFace;
+use Database\Seeders\HorsebowSeeder;
 use Database\Seeders\MasterDataSeeder;
-use Database\Seeders\ScoringDataSeeder;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    $this->seed(HorsebowSeeder::class);
 });
 
 it('serves divisions, age classes and target faces', function () {
@@ -23,11 +23,11 @@ it('serves divisions, age classes and target faces', function () {
             'age_classes' => [['code', 'name', 'min_age', 'max_age']],
             'target_faces' => [['code', 'name', 'size_cm', 'shape']],
         ]])
-        ->assertJsonPath('data.divisions.0.code', 'recurve')
-        ->assertJsonPath('data.age_classes.0', ['code' => 'u10', 'name' => 'U10', 'min_age' => null, 'max_age' => 10]);
+        ->assertJsonPath('data.divisions.0.code', 'horsebow')
+        ->assertJsonPath('data.age_classes.0', ['code' => 'u9', 'name' => 'U9', 'min_age' => 5, 'max_age' => 9]);
 
     expect($this->getJson('/api/master-data')->json('data.target_faces.*.code'))
-        ->toContain('wa122', 'wa80', 'wa60', 'wa40', 'wa_triple40', 'perdana40');
+        ->toEqualCanonicalizing(['face1_5', 'face1_10']);
 });
 
 it('requires authentication for master data', function () {
@@ -38,37 +38,37 @@ it('is idempotent when the master data seeder runs again', function () {
     $this->seed(MasterDataSeeder::class);
     $this->seed(MasterDataSeeder::class);
 
-    expect([Division::count(), AgeClass::count(), TargetFace::count()])->toBe([5, 7, 6]);
+    expect([Division::count(), AgeClass::count(), TargetFace::count()])->toBe([1, 4, 2]);
 });
 
 it('puts an athlete in the narrowest age class, bounds inclusive', function (int $age, ?string $code) {
     expect(AgeClass::forAge($age)?->code)->toBe($code);
 })->with([
-    'under the lowest bound' => [8, 'u10'],
-    'on the U15 bound' => [15, 'u15'],
-    'just past the U15 bound' => [16, 'u18'],
-    'on the U21 bound' => [21, 'u21'],
-    'past every upper bound falls back to the open class' => [30, 'umum'],
-    'on the master lower bound' => [50, 'master50'],
-    'well past the master lower bound' => [70, 'master50'],
+    'below every bound falls back to the open class' => [4, 'umum'],
+    'on the U9 lower bound' => [5, 'u9'],
+    'on the U9 upper bound' => [9, 'u9'],
+    'on the U12 lower bound' => [10, 'u12'],
+    'on the U12 upper bound' => [12, 'u12'],
+    'on the U18 lower bound' => [13, 'u18'],
+    'on the U18 upper bound' => [18, 'u18'],
+    'past every upper bound falls back to the open class' => [19, 'umum'],
 ]);
 
-it('computes age by calendar year, so a U15 athlete moves up the year they turn 15', function () {
-    $athlete = makeAthlete(attributes: ['birth_year' => 2011]);
+it('computes age by calendar year, so a U12 athlete moves up the year they turn 13', function () {
+    $athlete = makeAthlete(attributes: ['birth_year' => 2014]);
 
-    expect($athlete->age(2025))->toBe(14)
-        ->and($athlete->ageClass(2025)->code)->toBe('u15')
-        ->and($athlete->age(2026))->toBe(15)
-        ->and($athlete->ageClass(2026)->code)->toBe('u15')
+    expect($athlete->age(2025))->toBe(11)
+        ->and($athlete->ageClass(2025)->code)->toBe('u12')
+        ->and($athlete->ageClass(2026)->code)->toBe('u12')
         ->and($athlete->ageClass(2027)->code)->toBe('u18');
 });
 
 it('maps the division string onto the relation in both directions', function () {
-    $athlete = makeAthlete(attributes: ['division' => 'Compound']);
-    expect($athlete->division_id)->toBe(Division::where('code', 'compound')->value('id'));
+    $athlete = makeAthlete(attributes: ['division' => 'Horsebow']);
+    expect($athlete->division_id)->toBe(Division::where('code', 'horsebow')->value('id'));
 
-    $athlete->update(['division_id' => Division::where('code', 'barebow')->value('id')]);
-    expect($athlete->fresh()->division)->toBe('barebow');
+    $athlete->update(['division_id' => Division::create(['code' => 'longbow', 'name' => 'Longbow'])->id]);
+    expect($athlete->fresh()->division)->toBe('longbow');
 });
 
 it('backfilled division_id from the existing division string', function () {
@@ -77,7 +77,7 @@ it('backfilled division_id from the existing division string', function () {
 });
 
 it('leaves division_id null for a string outside the master data', function () {
-    expect(makeAthlete(attributes: ['division' => 'Longbow'])->division_id)->toBeNull();
+    expect(makeAthlete(attributes: ['division' => 'Crossbow'])->division_id)->toBeNull();
 });
 
 it('exposes the target face code on round templates', function () {
@@ -85,9 +85,8 @@ it('exposes the target face code on round templates', function () {
 
     $templates = collect($this->getJson('/api/round-templates')->assertOk()->json('data'))->keyBy('code');
 
-    expect($templates['wa_720_70m']['target_face_code'])->toBe('wa122')
-        ->and($templates['wa_indoor_18m_triple_recurve']['target_face_code'])->toBe('wa_triple40')
-        ->and($templates['wa_720_70m']['face_cm'])->toBe(122);
+    expect($templates['horsebow_5m']['target_face_code'])->toBe('face1_5')
+        ->and($templates['horsebow_50m']['face_cm'])->toBe(40);
 });
 
 it('returns a null target face code for a template without one', function () {

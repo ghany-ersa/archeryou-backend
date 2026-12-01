@@ -8,6 +8,7 @@ use App\Models\ScoringProfile;
 use App\Models\TrainingSession;
 use App\Models\User;
 use App\Support\Scoring\EndScorer;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -59,7 +60,7 @@ function makeAthlete(?int $clubId = null, array $attributes = []): Athlete
 
     return Athlete::create([
         'user_id' => $user->id, 'club_id' => $clubId, 'name' => $user->name,
-        'gender' => 'F', 'birth_year' => 2009, 'division' => 'Recurve', ...$attributes,
+        'gender' => 'F', 'birth_year' => 2009, 'division' => 'Horsebow', ...$attributes,
     ]);
 }
 
@@ -81,9 +82,44 @@ function staff(string $role, Club $club): User
     return User::factory()->create(['role' => $role, 'club_id' => $club->id]);
 }
 
+/** The seeded catalog plus 10-ring rounds, which the scoring tests need for X and 6–10. */
+function seedCatalog(): void
+{
+    test()->seed(DatabaseSeeder::class);
+
+    foreach ([10, 20] as $distance) {
+        RoundTemplate::create([
+            'code' => "horsebow_{$distance}m_10ring", 'name' => "Horsebow {$distance}m (Skor 1–10)",
+            'scoring_profile_id' => ScoringProfile::where('code', 'face1_10')->value('id'),
+            'face_cm' => 40, 'distance_m' => $distance, 'arrows_per_end' => 6, 'ends' => 6,
+        ]);
+    }
+}
+
+/** A club with one account per staff role, its own round template, and an athlete with a score. */
+function seedClubFixture(): void
+{
+    seedCatalog();
+    $club = Club::create(['name' => 'Archeryou Club']);
+
+    User::factory()->create(['role' => 'admin']);
+    staff('club_admin', $club);
+    staff('coach', $club);
+    $athlete = makeAthlete($club->id);
+    $athlete->user->update(['role' => 'athlete', 'club_id' => $club->id]);
+
+    RoundTemplate::create([
+        'code' => 'klub_demo_18m', 'name' => 'Latihan Klub 18 m', 'club_id' => $club->id,
+        'scoring_profile_id' => ScoringProfile::where('code', 'face1_5')->value('id'),
+        'face_cm' => 40, 'distance_m' => 18, 'arrows_per_end' => 6, 'ends' => 6,
+    ]);
+
+    makeEnd($athlete);
+}
+
 function makeEnd(Athlete $athlete, array $labels = ['9', '8']): End
 {
-    $template = RoundTemplate::with('scoringProfile')->where('code', 'wa_720_70m')->firstOrFail();
+    $template = RoundTemplate::with('scoringProfile')->where('code', 'horsebow_20m_10ring')->firstOrFail();
     $session = TrainingSession::create([
         'id' => (string) Str::uuid7(), 'athlete_id' => $athlete->id,
         'round_template_id' => $template->id, 'date' => '2026-11-30',
@@ -99,7 +135,7 @@ function makeEnd(Athlete $athlete, array $labels = ['9', '8']): End
  *
  * @param  list<list<string>>  $ends  arrow labels per end
  */
-function makeSession(Athlete $athlete, string $date, array $ends, string $template = 'wa_720_70m'): TrainingSession
+function makeSession(Athlete $athlete, string $date, array $ends, string $template = 'horsebow_20m_10ring'): TrainingSession
 {
     $roundTemplate = RoundTemplate::with('scoringProfile')->where('code', $template)->firstOrFail();
     $scorer = new EndScorer($roundTemplate->scoringProfile->zones);
@@ -121,7 +157,7 @@ function makeSession(Athlete $athlete, string $date, array $ends, string $templa
     return $session;
 }
 
-function sessionPayload(string $sessionId, string $endId, int $version, array $labels = ['X', '9', 'M'], ?string $lockedAt = null, string $template = 'wa_720_70m', ?string $clubSessionId = null): array
+function sessionPayload(string $sessionId, string $endId, int $version, array $labels = ['X', '9', 'M'], ?string $lockedAt = null, string $template = 'horsebow_20m_10ring', ?string $clubSessionId = null): array
 {
     return ['sessions' => [[
         'id' => $sessionId, 'round_template_code' => $template, 'date' => '2026-11-30', 'note' => null,

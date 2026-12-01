@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\Api\TrainingSessionController;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -14,7 +13,7 @@ function dbState(): array
 }
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->athlete = makeAthlete();
     Sanctum::actingAs($this->athlete->user);
     $this->sessionId = (string) Str::uuid7();
@@ -23,10 +22,10 @@ beforeEach(function () {
 
 it('lists scoring profiles and round templates', function () {
     $this->getJson('/api/scoring-profiles')->assertOk()
-        ->assertJsonPath('data.0.code', 'wa_10ring')
+        ->assertJsonPath('data.0.code', 'face1_5')
         ->assertJsonStructure(['data' => [['code', 'name', 'verified', 'drawable', 'zones']]]);
     $this->getJson('/api/round-templates')->assertOk()
-        ->assertJsonPath('data.0.scoring_profile_code', 'wa_10ring');
+        ->assertJsonPath('data.0.scoring_profile_code', 'face1_5');
 });
 
 it('syncs idempotently and derives arrow values from the profile', function () {
@@ -101,7 +100,7 @@ it('pulls own sessions changed since updated_since', function () {
     $this->getJson('/api/training-sessions?updated_since=2026-11-30T00:00:00Z')->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $this->sessionId)
-        ->assertJsonPath('data.0.round_template_code', 'wa_720_70m')
+        ->assertJsonPath('data.0.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonPath('data.0.date', '2026-11-30')
         ->assertJsonPath('data.0.ends.0.id', $this->endId)
         ->assertJsonPath('data.0.ends.0.locked_at', '2026-11-30T08:00:00Z')

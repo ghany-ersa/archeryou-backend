@@ -2,7 +2,6 @@
 
 use App\Models\End;
 use App\Models\ScoreAuditLog;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
@@ -14,7 +13,7 @@ function arrowPayload(array $labels): array
 }
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->athlete = makeAthlete();
     $this->sessionId = (string) Str::uuid7();
     $this->endId = (string) Str::uuid7();

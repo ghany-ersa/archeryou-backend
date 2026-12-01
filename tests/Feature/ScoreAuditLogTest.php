@@ -2,12 +2,11 @@
 
 use App\Models\Club;
 use App\Models\ScoreAuditLog;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $this->club = Club::create(['name' => 'Klub A']);
     $this->athlete = makeAthlete($this->club->id);
     $this->sessionId = (string) Str::uuid7();

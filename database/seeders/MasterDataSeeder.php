@@ -14,33 +14,23 @@ class MasterDataSeeder extends Seeder
      * written with `updateOrCreate`, so re-running only refreshes the labels.
      *
      * `sort_order` doubles as the age-class specificity order — see `AgeClass::forAge()`.
-     * `master50` therefore comes before the open-ended `umum`.
+     * The open-ended `umum` therefore comes last.
      */
     public const DIVISIONS = [
-        ['code' => 'recurve', 'name' => 'Recurve'],
-        ['code' => 'compound', 'name' => 'Compound'],
-        ['code' => 'barebow', 'name' => 'Barebow'],
-        ['code' => 'nasional', 'name' => 'Nasional'],
         ['code' => 'horsebow', 'name' => 'Horsebow'],
     ];
 
     public const AGE_CLASSES = [
-        ['code' => 'u10', 'name' => 'U10', 'min_age' => null, 'max_age' => 10],
-        ['code' => 'u12', 'name' => 'U12', 'min_age' => null, 'max_age' => 12],
-        ['code' => 'u15', 'name' => 'U15', 'min_age' => null, 'max_age' => 15],
-        ['code' => 'u18', 'name' => 'U18', 'min_age' => null, 'max_age' => 18],
-        ['code' => 'u21', 'name' => 'U21', 'min_age' => null, 'max_age' => 21],
-        ['code' => 'master50', 'name' => 'Master 50+', 'min_age' => 50, 'max_age' => null],
+        ['code' => 'u9', 'name' => 'U9', 'min_age' => 5, 'max_age' => 9],
+        ['code' => 'u12', 'name' => 'U12', 'min_age' => 10, 'max_age' => 12],
+        ['code' => 'u18', 'name' => 'U18', 'min_age' => 13, 'max_age' => 18],
         ['code' => 'umum', 'name' => 'Umum', 'min_age' => null, 'max_age' => null],
     ];
 
+    /** One 40 cm face per scoring system. */
     public const TARGET_FACES = [
-        ['code' => 'wa122', 'name' => 'WA 122 cm', 'size_cm' => 122, 'shape' => 'circle'],
-        ['code' => 'wa80', 'name' => 'WA 80 cm', 'size_cm' => 80, 'shape' => 'circle'],
-        ['code' => 'wa60', 'name' => 'WA 60 cm', 'size_cm' => 60, 'shape' => 'circle'],
-        ['code' => 'wa40', 'name' => 'WA 40 cm', 'size_cm' => 40, 'shape' => 'circle'],
-        ['code' => 'wa_triple40', 'name' => 'WA Triple 40 cm', 'size_cm' => 40, 'shape' => 'triple'],
-        ['code' => 'perdana40', 'name' => 'PERDANA 40 cm', 'size_cm' => 40, 'shape' => 'other'],
+        ['code' => 'face1_5', 'name' => '40 cm (Skor 1–5)', 'size_cm' => 40, 'shape' => 'other'],
+        ['code' => 'face1_10', 'name' => '40 cm (Skor 1–10)', 'size_cm' => 40, 'shape' => 'circle'],
     ];
 
     public function run(): void

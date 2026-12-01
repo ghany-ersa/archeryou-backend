@@ -4,7 +4,6 @@ use App\Models\AppEvent;
 use App\Models\Athlete;
 use App\Support\Metrics\ProductMetrics;
 use Carbon\CarbonImmutable;
-use Database\Seeders\ScoringDataSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Laravel\Sanctum\Sanctum;
 
@@ -23,7 +22,7 @@ function appEvent(Athlete $athlete, string $name, string $at, ?array $properties
     ]);
 }
 
-beforeEach(fn () => $this->seed(ScoringDataSeeder::class));
+beforeEach(fn () => seedCatalog());
 
 it('accepts whitelisted client events in batches', function () {
     $athlete = makeAthlete();

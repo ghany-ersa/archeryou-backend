@@ -14,14 +14,12 @@ use App\Models\RoundTemplate;
 use App\Models\ScoreAuditLog;
 use App\Models\ScoringProfile;
 use App\Models\User;
-use Database\Seeders\DemoSeeder;
-use Database\Seeders\ScoringDataSeeder;
 use Filament\Actions\CreateAction;
 use Filament\Actions\Testing\TestAction;
 use Livewire\Livewire;
 
 it('renders admin resource pages', function (string $path) {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
 
     $this->actingAs(User::where('role', 'admin')->first())->get("/admin/$path")->assertOk();
 })->with(['scoring-profiles', 'round-templates', 'clubs', 'athletes', 'users']);
@@ -38,14 +36,14 @@ it('forbids non-admin users from the admin panel', function () {
 });
 
 it('limits club admins to their own club', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $clubAdmin = User::where('role', 'club_admin')->first();
     $other = Club::create(['name' => 'Klub Lain']);
     $foreign = RoundTemplate::create([
         'code' => 'lain_18m', 'name' => 'Lain', 'scoring_profile_id' => ScoringProfile::first()->id, 'club_id' => $other->id,
         'face_cm' => 40, 'distance_m' => 18, 'arrows_per_end' => 3, 'ends' => 10,
     ]);
-    $global = RoundTemplate::where('code', 'wa_720_70m')->first();
+    $global = RoundTemplate::where('code', 'horsebow_5m')->first();
     $own = RoundTemplate::where('code', 'klub_demo_18m')->first();
     $this->actingAs($clubAdmin);
 
@@ -74,15 +72,15 @@ it('limits club admins to their own club', function () {
 });
 
 it('renders the new master data and score pages', function (string $path) {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
 
     $this->actingAs(User::where('role', 'admin')->first())->get("/admin/$path")->assertOk();
 })->with(['divisions', 'age-classes', 'target-faces', 'score-audit-logs', 'ends']);
 
 it('lets club admins read master data but not change it', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $clubAdmin = User::where('role', 'club_admin')->first();
-    $division = Division::where('code', 'recurve')->first();
+    $division = Division::where('code', 'horsebow')->first();
     $this->actingAs($clubAdmin);
 
     Livewire::test(ManageDivisions::class)
@@ -93,7 +91,7 @@ it('lets club admins read master data but not change it', function () {
 });
 
 it('lets admins change master data', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $this->actingAs(User::where('role', 'admin')->first());
 
     Livewire::test(ManageDivisions::class)
@@ -104,7 +102,7 @@ it('lets admins change master data', function () {
 });
 
 it('logs an admin score edit with its reason and bumps the version', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $admin = User::where('role', 'admin')->first();
     $end = End::with('arrows')->first();
     $before = $end->arrows->pluck('label')->all();
@@ -131,7 +129,7 @@ it('logs an admin score edit with its reason and bumps the version', function ()
 });
 
 it('requires a reason for an admin score edit', function () {
-    $this->seed(DemoSeeder::class);
+    seedClubFixture();
     $end = End::first();
     $this->actingAs(User::where('role', 'admin')->first());
 
@@ -143,7 +141,7 @@ it('requires a reason for an admin score edit', function () {
 });
 
 it('scopes scores and audit logs to the club admin own club', function () {
-    $this->seed(ScoringDataSeeder::class);
+    seedCatalog();
     $clubA = Club::create(['name' => 'Klub A']);
     $clubAdmin = User::factory()->create(['role' => 'club_admin', 'club_id' => $clubA->id]);
     $own = makeEnd(makeAthlete($clubA->id));
