@@ -1,14 +1,7 @@
 [
-  {"code":"wa_720_70m","name":"WA 720 70m (Recurve)","scoring_profile_code":"wa_10ring","face_cm":122,"target_face_code":"wa122","distance_m":70,"arrows_per_end":6,"ends":12,"end_time_limit_s":240,"verified":true},
-  {"code":"wa_720_50m_compound","name":"WA 720 50m (Compound)","scoring_profile_code":"wa_6ring","face_cm":80,"target_face_code":"wa80","distance_m":50,"arrows_per_end":6,"ends":12,"end_time_limit_s":240,"verified":true},
-  {"code":"wa_720_50m_barebow","name":"WA 720 50m (Barebow)","scoring_profile_code":"wa_10ring","face_cm":122,"target_face_code":"wa122","distance_m":50,"arrows_per_end":6,"ends":12,"end_time_limit_s":240,"verified":true},
-  {"code":"wa_indoor_18m","name":"Indoor 18m (40 cm)","scoring_profile_code":"wa_10ring","face_cm":40,"target_face_code":"wa40","distance_m":18,"arrows_per_end":3,"ends":20,"end_time_limit_s":120,"verified":true},
-  {"code":"wa_indoor_18m_triple_recurve","name":"Indoor 18m triple (Recurve)","scoring_profile_code":"wa_triple_recurve","face_cm":40,"target_face_code":"wa_triple40","distance_m":18,"arrows_per_end":3,"ends":20,"end_time_limit_s":120,"verified":true},
-  {"code":"wa_indoor_18m_triple_compound","name":"Indoor 18m triple (Compound)","scoring_profile_code":"wa_triple_compound","face_cm":40,"target_face_code":"wa_triple40","distance_m":18,"arrows_per_end":3,"ends":20,"end_time_limit_s":120,"verified":true},
-  {"code":"nasional_30m","name":"Ronde Nasional 30m","scoring_profile_code":"wa_6ring","face_cm":80,"target_face_code":"wa80","distance_m":30,"arrows_per_end":6,"ends":6,"end_time_limit_s":240,"verified":false},
-  {"code":"horsebow_30m_perdana","name":"Horsebow 30m (PERDANA)","scoring_profile_code":"perdana_5","face_cm":40,"target_face_code":"perdana40","distance_m":30,"arrows_per_end":3,"ends":10,"end_time_limit_s":null,"verified":false},
-  {"code":"horsebow_5m","name":"Horsebow 5m","scoring_profile_code":"perdana_5","face_cm":40,"target_face_code":"perdana40","distance_m":5,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
-  {"code":"horsebow_10m","name":"Horsebow 10m","scoring_profile_code":"perdana_5","face_cm":40,"target_face_code":"perdana40","distance_m":10,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
-  {"code":"horsebow_15m","name":"Horsebow 15m","scoring_profile_code":"perdana_5","face_cm":40,"target_face_code":"perdana40","distance_m":15,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
-  {"code":"horsebow_20m","name":"Horsebow 20m","scoring_profile_code":"perdana_5","face_cm":40,"target_face_code":"perdana40","distance_m":20,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false}
+  {"code":"horsebow_5m","name":"Horsebow 5m","scoring_profile_code":"face1_5","face_cm":40,"target_face_code":"face1_5","distance_m":5,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
+  {"code":"horsebow_10m","name":"Horsebow 10m","scoring_profile_code":"face1_5","face_cm":40,"target_face_code":"face1_5","distance_m":10,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
+  {"code":"horsebow_20m","name":"Horsebow 20m","scoring_profile_code":"face1_5","face_cm":40,"target_face_code":"face1_5","distance_m":20,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
+  {"code":"horsebow_30m","name":"Horsebow 30m","scoring_profile_code":"face1_5","face_cm":40,"target_face_code":"face1_5","distance_m":30,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false},
+  {"code":"horsebow_50m","name":"Horsebow 50m","scoring_profile_code":"face1_5","face_cm":40,"target_face_code":"face1_5","distance_m":50,"arrows_per_end":6,"ends":6,"end_time_limit_s":null,"verified":false}
 ]
