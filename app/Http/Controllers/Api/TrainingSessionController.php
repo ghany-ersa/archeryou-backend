@@ -1,0 +1,355 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Api\Concerns\ResolvesAthletes;
+use App\Http\Controllers\Controller;
+use App\Http\Resources\EndResource;
+use App\Http\Resources\TrainingSessionResource;
+use App\Models\End;
+use App\Models\RoundTemplate;
+use App\Models\ScoreAuditLog;
+use App\Models\TrainingSession;
+use App\Support\Scoring\EndScorer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+
+class TrainingSessionController extends Controller
+{
+    use ResolvesAthletes;
+
+    /** Payload caps, so one request can never ask the server for unbounded work. */
+    public const MAX_SESSIONS = 200;
+
+    public const MAX_ENDS = 200;
+
+    public function index(Request $request)
+    {
+        $request->validate(['updated_since' => ['nullable', 'date']]);
+        $serverTime = now()->utc()->toIso8601ZuluString();
+        $since = $request->query('updated_since');
+        $athlete = $this->athlete($request);
+
+        $sessions = $athlete->trainingSessions()
+            ->with(TrainingSessionResource::WITH)
+            ->when($since, fn ($q, $v) => $q->where('updated_at', '>=', Carbon::parse($v)->utc()))
+            ->orderBy('updated_at')
+            ->get();
+
+        // Tombstones so a device can drop sessions deleted elsewhere. A full pull (no updated_since)
+        // returns all of them, since that device may hold any of the deleted sessions.
+        $deleted = $athlete->trainingSessions()->onlyTrashed()
+            ->when($since, fn ($q, $v) => $q->where('deleted_at', '>=', Carbon::parse($v)->utc()))
+            ->orderBy('deleted_at')
+            ->pluck('id');
+
+        return TrainingSessionResource::collection($sessions)
+            ->additional(['server_time' => $serverTime, 'deleted_ids' => $deleted]);
+    }
+
+    /**
+     * Starts a session. The client picks the UUID, so a retried request returns the session it
+     * already created instead of making a second one.
+     */
+    public function store(Request $request)
+    {
+        $athlete = $this->athlete($request);
+        $catalog = RoundTemplate::visibleTo($request->user()->catalogClubId());
+
+        $data = $request->validate([
+            'id' => ['required', 'uuid'],
+            'round_template_code' => ['required', 'string', Rule::in((clone $catalog)->pluck('code'))],
+            'club_session_id' => ['nullable', 'uuid', Rule::exists('club_sessions', 'id')->where('club_id', $athlete->club_id)],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $existing = TrainingSession::withTrashed()->find($data['id']);
+        if ($existing) {
+            abort_if($existing->athlete_id != $athlete->id, 403, 'Training session belongs to another athlete.');
+            abort_if($existing->trashed(), 410, 'Latihan ini sudah dihapus.');
+
+            return TrainingSessionResource::make($existing->load(TrainingSessionResource::WITH));
+        }
+
+        $session = TrainingSession::create([
+            'id' => $data['id'],
+            'athlete_id' => $athlete->id,
+            'round_template_id' => $catalog->where('code', $data['round_template_code'])->value('id'),
+            'club_session_id' => $data['club_session_id'] ?? null,
+            'date' => $data['date'],
+            'note' => $data['note'] ?? null,
+        ]);
+
+        return TrainingSessionResource::make($session->load(TrainingSessionResource::WITH))
+            ->response()->setStatusCode(201);
+    }
+
+    public function show(Request $request, string $session)
+    {
+        return TrainingSessionResource::make($this->ownedSession($request, $session)->load(TrainingSessionResource::WITH));
+    }
+
+    /**
+     * Writes one end. The server is the only writer, so a stale edit is refused instead of merged:
+     * `base_version` must equal the stored version (0 or null for an end that does not exist yet)
+     * and the stored version becomes `base_version + 1`. Resending a request that was already
+     * applied returns the stored end, so a client may retry after losing the response.
+     */
+    public function putEnd(Request $request, string $session, int $number)
+    {
+        $model = $this->ownedSession($request, $session)->load('roundTemplate.scoringProfile');
+        $template = $model->roundTemplate;
+        if ($number < 1 || $number > $template->ends) {
+            throw ValidationException::withMessages(['number' => "Template ronde ini hanya punya {$template->ends} rambahan."]);
+        }
+
+        $data = $request->validate([
+            'base_version' => ['present', 'nullable', 'integer', 'min:0'],
+            // Room for the excess-arrow rule, but no unbounded payloads.
+            'arrows' => ['present', 'array', 'max:'.($template->arrows_per_end * 2)],
+            'arrows.*.id' => ['sometimes', 'uuid'],
+            'arrows.*.idx' => ['required', 'integer', 'min:0'],
+            'arrows.*.label' => ['required', 'string'],
+            'arrows.*.x' => ['nullable', 'numeric'],
+            'arrows.*.y' => ['nullable', 'numeric'],
+        ]);
+        $base = $data['base_version'] ?? 0;
+        $scorer = new EndScorer($template->scoringProfile->zones);
+
+        return DB::transaction(function () use ($model, $number, $data, $base, $scorer) {
+            // Serialises writes to one session, so two requests cannot both create end $number.
+            TrainingSession::whereKey($model->id)->lockForUpdate()->first();
+            $end = $model->ends()->where('number', $number)->orderByDesc('version')->with('arrows')->first();
+
+            if ($end && $this->alreadyApplied($end, $base, $data['arrows'], $scorer)) {
+                return EndResource::make($end);
+            }
+            if ($end?->locked_at) {
+                return $this->endConflict($end, 'Rambahan sudah dikunci dan tidak bisa diubah.');
+            }
+            if (($end?->version ?? 0) !== $base) {
+                return $this->endConflict($end, 'Rambahan ini sudah diubah di tempat lain. Data terbaru dari server dipakai.');
+            }
+
+            $old = $end?->snapshot();
+            $end ??= new End(['training_session_id' => $model->id, 'number' => $number]);
+            $end->fill(['version' => $base + 1])->save();
+            $this->replaceArrows($end, $scorer, $data['arrows'], 'arrows');
+            ScoreAuditLog::record($end, $old === null ? 'created' : 'updated', 'api', $old);
+
+            return EndResource::make($end->load('arrows'))->response()->setStatusCode($old === null ? 201 : 200);
+        });
+    }
+
+    /** The same write arrived before: the stored end is exactly what this request would produce. */
+    private function alreadyApplied(End $end, int $base, array $arrows, EndScorer $scorer): bool
+    {
+        if ($end->version !== $base + 1) {
+            return false;
+        }
+
+        try {
+            $labels = collect($arrows)->sortBy('idx')->map(fn ($a) => $scorer->zone($a['label'])['label'])->values()->all();
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return $labels === $end->arrows->sortBy('idx')->pluck('label')->values()->all();
+    }
+
+    private function endConflict(?End $end, string $message)
+    {
+        return response()->json([
+            'message' => $message,
+            'server_version' => $end?->version ?? 0,
+            'server_end' => $end ? EndResource::make($end->load('arrows')) : null,
+        ], 409);
+    }
+
+    /** A live session of the logged in athlete; deleted sessions are a 404. */
+    private function ownedSession(Request $request, string $id): TrainingSession
+    {
+        $athlete = $this->athlete($request);
+        $session = TrainingSession::findOrFail($id);
+        abort_unless($session->athlete_id == $athlete->id, 403, 'Training session belongs to another athlete.');
+
+        return $session;
+    }
+
+    /** @deprecated Bulk offline sync for app builds before the online-first change; new clients use store/putEnd. */
+    public function sync(Request $request)
+    {
+        $athlete = $this->athlete($request);
+        $catalog = RoundTemplate::visibleTo($request->user()->catalogClubId());
+
+        $data = $request->validate([
+            'sessions' => ['present', 'array', 'max:'.self::MAX_SESSIONS],
+            'sessions.*.id' => ['required', 'uuid'],
+            'sessions.*.round_template_code' => ['required', 'string', Rule::in((clone $catalog)->pluck('code'))],
+            'sessions.*.club_session_id' => ['nullable', 'uuid', Rule::exists('club_sessions', 'id')->where('club_id', $athlete->club_id)],
+            'sessions.*.date' => ['required', 'date_format:Y-m-d'],
+            'sessions.*.note' => ['nullable', 'string'],
+            'sessions.*.ends' => ['array'],
+            'sessions.*.ends.*.id' => ['required', 'uuid'],
+            'sessions.*.ends.*.number' => ['required', 'integer', 'min:1'],
+            'sessions.*.ends.*.version' => ['required', 'integer', 'min:0'],
+            'sessions.*.ends.*.locked_at' => ['nullable', 'date'],
+            'sessions.*.ends.*.arrows' => ['array'],
+            'sessions.*.ends.*.arrows.*.id' => ['required', 'uuid'],
+            'sessions.*.ends.*.arrows.*.idx' => ['required', 'integer', 'min:0'],
+            'sessions.*.ends.*.arrows.*.label' => ['required', 'string'],
+            'sessions.*.ends.*.arrows.*.value' => ['sometimes', 'integer'],
+            'sessions.*.ends.*.arrows.*.is_x' => ['sometimes', 'boolean'],
+            'sessions.*.ends.*.arrows.*.x' => ['nullable', 'numeric'],
+            'sessions.*.ends.*.arrows.*.y' => ['nullable', 'numeric'],
+        ]);
+
+        $ends = array_sum(array_map(fn ($s) => count($s['ends'] ?? []), $data['sessions']));
+        if ($ends > self::MAX_ENDS) {
+            throw ValidationException::withMessages([
+                'sessions' => 'Maksimal '.self::MAX_ENDS.' rambahan per permintaan, dikirim '.$ends.'.',
+            ]);
+        }
+
+        $templates = $catalog->with('scoringProfile')
+            ->whereIn('code', array_column($data['sessions'], 'round_template_code'))
+            ->get()->keyBy('code');
+
+        $accepted = [];
+        $conflicts = [];
+        $deleted = [];
+
+        DB::transaction(function () use ($data, $athlete, $templates, &$accepted, &$conflicts, &$deleted) {
+            foreach ($data['sessions'] as $i => $s) {
+                $session = TrainingSession::withTrashed()->find($s['id']);
+                abort_if($session && $session->athlete_id != $athlete->id, 403, 'Training session belongs to another athlete.');
+
+                // A session deleted on the server stays deleted; the device drops its copy.
+                if ($session?->trashed()) {
+                    $deleted[] = $session->id;
+
+                    continue;
+                }
+
+                $template = $templates[$s['round_template_code']];
+                $scorer = new EndScorer($template->scoringProfile->zones);
+
+                $session ??= new TrainingSession(['id' => $s['id'], 'athlete_id' => $athlete->id]);
+                $session->fill([
+                    'round_template_id' => $template->id,
+                    'club_session_id' => $s['club_session_id'] ?? null,
+                    'date' => $s['date'],
+                    'note' => $s['note'] ?? null,
+                ])->save();
+
+                foreach ($s['ends'] ?? [] as $j => $e) {
+                    $end = End::with('trainingSession:id,athlete_id')->find($e['id']);
+                    abort_if($end && $end->trainingSession->athlete_id != $athlete->id, 403, 'End belongs to another athlete.');
+
+                    if ($end && ($end->locked_at || $e['version'] <= $end->version)) {
+                        $conflicts[] = [
+                            'end_id' => $end->id,
+                            'server_version' => $end->version,
+                            'server_end' => EndResource::make($end->load('arrows')),
+                        ];
+
+                        continue;
+                    }
+
+                    $old = $end?->snapshot();
+
+                    $end ??= new End(['id' => $e['id']]);
+                    $end->fill([
+                        'training_session_id' => $session->id,
+                        'number' => $e['number'],
+                        'version' => $e['version'],
+                        'locked_at' => isset($e['locked_at']) ? Carbon::parse($e['locked_at'])->utc() : null,
+                    ])->save();
+
+                    $this->replaceArrows($end, $scorer, $e['arrows'] ?? [], "sessions.$i.ends.$j.arrows");
+
+                    // A device may bump the version without touching the arrows; logging that
+                    // would only fill the audit trail with noise.
+                    if ($old === null || $old['arrows'] !== $end->snapshot()['arrows']) {
+                        ScoreAuditLog::record($end, $old === null ? 'created' : 'updated', 'sync', $old);
+                    }
+
+                    $accepted[] = $end->id;
+                }
+            }
+        });
+
+        return ['accepted_end_ids' => $accepted, 'conflicts' => $conflicts, 'deleted_session_ids' => $deleted];
+    }
+
+    public function resolve(Request $request, End $end)
+    {
+        $athlete = $this->athlete($request);
+        $end->load('trainingSession.roundTemplate.scoringProfile');
+        abort_unless($end->trainingSession->athlete_id === $athlete->id, 403, 'End belongs to another athlete.');
+
+        $data = $request->validate([
+            'strategy' => ['required', Rule::in(['keep_local', 'keep_server'])],
+            'reason' => ['required_if:strategy,keep_local', 'nullable', 'string', 'max:500'],
+            'arrows' => ['required_if:strategy,keep_local', 'missing_if:strategy,keep_server', 'array'],
+            'arrows.*.id' => ['required', 'uuid'],
+            'arrows.*.idx' => ['required', 'integer', 'min:0'],
+            'arrows.*.label' => ['required', 'string'],
+            'arrows.*.x' => ['nullable', 'numeric'],
+            'arrows.*.y' => ['nullable', 'numeric'],
+        ]);
+
+        abort_if($end->locked_at !== null, 409, 'Rambahan sudah dikunci dan tidak bisa diubah.');
+
+        DB::transaction(function () use ($data, $end) {
+            $old = $end->snapshot();
+
+            if ($data['strategy'] === 'keep_local') {
+                $scorer = new EndScorer($end->trainingSession->roundTemplate->scoringProfile->zones);
+                $end->fill(['version' => $end->version + 1])->save();
+                $this->replaceArrows($end, $scorer, $data['arrows'], 'arrows');
+            }
+
+            ScoreAuditLog::record($end, 'conflict_resolved', 'api', $old, $data['reason'] ?? null);
+        });
+
+        return EndResource::make($end->load('arrows'));
+    }
+
+    /**
+     * Checks every label against the profile first, so an unknown one comes back as a 422 on
+     * `$errorKey.{index}.label` instead of a 500 halfway through the write.
+     */
+    private function replaceArrows(End $end, EndScorer $scorer, array $arrows, string $errorKey): void
+    {
+        foreach (array_values($arrows) as $k => $a) {
+            try {
+                $scorer->zone($a['label']);
+            } catch (InvalidArgumentException $ex) {
+                throw ValidationException::withMessages(["$errorKey.$k.label" => $ex->getMessage()]);
+            }
+        }
+
+        $end->writeArrows($scorer, $arrows);
+    }
+
+    /** Soft delete, so other devices of the same athlete learn about it on their next pull. */
+    public function destroy(Request $request, string $session)
+    {
+        $athlete = $this->athlete($request);
+        $model = TrainingSession::withTrashed()->findOrFail($session);
+        abort_unless($model->athlete_id == $athlete->id, 403, 'Training session belongs to another athlete.');
+
+        // Deleting twice keeps the original tombstone timestamp, so a retry stays harmless.
+        if (! $model->trashed()) {
+            $model->delete();
+        }
+
+        return response()->noContent();
+    }
+}

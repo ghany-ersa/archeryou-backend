@@ -1,0 +1,69 @@
+<?php
+
+use App\Models\Athlete;
+use App\Models\Club;
+use App\Models\User;
+
+it('logs in and returns token, user and athlete', function () {
+    $user = User::factory()->create(['password' => 'secret123']);
+    $athlete = Athlete::create(['user_id' => $user->id, 'name' => 'Budi', 'gender' => 'M', 'birth_year' => 2010, 'division' => 'Recurve']);
+
+    $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'secret123', 'device_name' => 'test'])
+        ->assertOk()
+        ->assertJsonStructure(['token'])
+        ->assertJsonPath('user', ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'phone' => null, 'role' => 'athlete', 'club_id' => null, 'club_name' => null])
+        ->assertJsonPath('athlete', ['id' => $athlete->id, 'name' => 'Budi', 'club_id' => null, 'club_name' => null]);
+});
+
+it('refreshes the cached profile from /me, picking up a club and athlete added later', function () {
+    $user = User::factory()->create();
+    $token = $user->createToken('test')->plainTextToken;
+
+    $this->withToken($token)->getJson('/api/me')->assertOk()
+        ->assertJsonPath('user.role', 'athlete')
+        ->assertJsonPath('athlete', null)
+        ->assertJsonMissingPath('token');
+
+    $club = Club::create(['name' => 'Klub A']);
+    $user->update(['role' => 'coach', 'club_id' => $club->id]);
+    $athlete = Athlete::create(['user_id' => $user->id, 'club_id' => $club->id, 'name' => 'Budi', 'gender' => 'M', 'birth_year' => 2010, 'division' => 'Recurve']);
+    // The test app keeps one guard instance across requests; real requests resolve the user afresh.
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token)->getJson('/api/me')->assertOk()
+        ->assertJsonPath('user.role', 'coach')
+        ->assertJsonPath('user.club_name', 'Klub A')
+        ->assertJsonPath('athlete', ['id' => $athlete->id, 'name' => 'Budi', 'club_id' => $club->id, 'club_name' => 'Klub A']);
+});
+
+it('rejects /me without a token', function () {
+    $this->getJson('/api/me')->assertUnauthorized();
+});
+
+it('returns role and club_id for staff without athlete profile', function () {
+    $club = Club::create(['name' => 'Klub A']);
+    $user = User::factory()->create(['password' => 'secret123', 'role' => 'coach', 'club_id' => $club->id]);
+
+    $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'secret123', 'device_name' => 'test'])
+        ->assertOk()
+        ->assertJsonPath('user.role', 'coach')
+        ->assertJsonPath('user.club_id', $club->id)
+        ->assertJsonPath('athlete', null);
+});
+
+it('rejects wrong credentials with 422', function () {
+    $user = User::factory()->create(['password' => 'secret123']);
+
+    $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'wrong', 'device_name' => 'test'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('email');
+});
+
+it('logs out and revokes the token', function () {
+    $user = User::factory()->create();
+    $token = $user->createToken('test')->plainTextToken;
+
+    $this->withToken($token)->postJson('/api/auth/logout')->assertNoContent();
+
+    expect($user->tokens()->count())->toBe(0);
+});
