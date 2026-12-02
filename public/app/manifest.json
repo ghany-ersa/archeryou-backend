@@ -2,7 +2,7 @@
     "name": "ARCHERYOU",
     "short_name": "ARCHERYOU",
     "id": "/",
-    "start_url": "/",
+    "start_url": "/#/login",
     "scope": "/",
     "display": "standalone",
     "background_color": "#07382C",
