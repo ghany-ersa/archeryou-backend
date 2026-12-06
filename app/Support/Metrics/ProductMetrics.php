@@ -27,11 +27,12 @@ final class ProductMetrics
         $to = $this->asOf->startOfDay();
         $from = $to->subDays($this->days - 1);
 
-        // Numerator and denominator use the same population: athletes with a login. Athletes without
-        // one cannot record anything themselves (demo or imported data).
+        // Numerator and denominator use the same population: athletes with a login whose account
+        // existed by the end of the window. Athletes without one cannot record anything themselves
+        // (demo or imported data), and later accounts are not in the denominator either.
         $sessions = TrainingSession::query()
             ->whereHas('ends')
-            ->whereHas('athlete', fn ($q) => $q->whereNotNull('user_id'))
+            ->whereHas('athlete', fn ($q) => $q->whereNotNull('user_id')->where('created_at', '<', $to->addDay()))
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()]);
         $sessionCount = (clone $sessions)->count();
         $active = (clone $sessions)->distinct()->pluck('athlete_id');

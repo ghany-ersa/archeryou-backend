@@ -56,7 +56,10 @@ it('computes the roadmap metrics from server data', function () {
     $d = createdDaysAgo(makeAthlete(), 2); // only a deleted session
     $noLogin = createdDaysAgo(makeAthlete()->forceFill(['user_id' => null]), 50); // not "terdaftar"
 
+    $late = createdDaysAgo(makeAthlete(), -1); // account created after the window
+
     makeSession($noLogin, '2026-11-30', [['9']]); // outside the population on both sides of the ratio
+    makeSession($late, '2026-11-30', [['9']]); // backdated session: outside the population as well
     makeSession($a, '2026-11-25', [['10', '9']]); // first day of the window
     makeSession($a, '2026-12-01', [['9']]);
     makeSession($c, '2026-11-28', [['8']]);
@@ -93,6 +96,9 @@ it('reports missing data as null instead of zero', function () {
 });
 
 it('prints the report from artisan', function () {
+    // The athlete is created "now": pin now to the report day so the result does not depend on
+    // the date the suite runs.
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 12:00:00'));
     makeSession(makeAthlete(), '2026-12-01', [['9']]);
 
     expect(Artisan::call('metrics:report', ['--as-of' => '2026-12-01']))->toBe(0)
