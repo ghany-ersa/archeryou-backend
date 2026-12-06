@@ -61,6 +61,11 @@ class HorsebowSeeder extends Seeder
             ]);
         }
 
+        // AR-043: each face is scored by the profile with the same code.
+        foreach (array_keys(self::SCORINGS) as $code) {
+            TargetFace::where('code', $code)->update(['scoring_profile_id' => ScoringProfile::where('code', $code)->value('id')]);
+        }
+
         $this->roundTemplates();
     }
 

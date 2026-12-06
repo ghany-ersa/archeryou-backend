@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ClubSession extends Model
@@ -36,6 +37,12 @@ class ClubSession extends Model
     public function attendances(): HasMany
     {
         return $this->hasMany(ClubSessionAttendance::class);
+    }
+
+    /** Invited athletes (AR-005). Empty means the whole club is expected. */
+    public function invitedAthletes(): BelongsToMany
+    {
+        return $this->belongsToMany(Athlete::class, 'club_session_invitations')->withTimestamps();
     }
 
     public function trainingSessions(): HasMany

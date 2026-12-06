@@ -3,6 +3,8 @@
 use App\Models\Athlete;
 use App\Models\Club;
 use App\Models\User;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 
 it('logs in and returns token, user and athlete', function () {
     $user = User::factory()->create(['password' => 'secret123']);
@@ -12,7 +14,8 @@ it('logs in and returns token, user and athlete', function () {
         ->assertOk()
         ->assertJsonStructure(['token'])
         ->assertJsonPath('user', ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'phone' => null, 'role' => 'athlete', 'club_id' => null, 'club_name' => null])
-        ->assertJsonPath('athlete', ['id' => $athlete->id, 'name' => 'Budi', 'club_id' => null, 'club_name' => null]);
+        ->assertJsonPath('athlete', ['id' => $athlete->id, 'name' => 'Budi', 'club_id' => null, 'club_name' => null, 'club_logo_url' => null,
+            'membership' => ['status' => 'none', 'club' => null, 'since' => null, 'rejected' => null]]);
 });
 
 it('refreshes the cached profile from /me, picking up a club and athlete added later', function () {
@@ -33,7 +36,11 @@ it('refreshes the cached profile from /me, picking up a club and athlete added l
     $this->withToken($token)->getJson('/api/me')->assertOk()
         ->assertJsonPath('user.role', 'coach')
         ->assertJsonPath('user.club_name', 'Klub A')
-        ->assertJsonPath('athlete', ['id' => $athlete->id, 'name' => 'Budi', 'club_id' => $club->id, 'club_name' => 'Klub A']);
+        ->assertJsonPath('athlete.id', $athlete->id)
+        ->assertJsonPath('athlete.club_id', $club->id)
+        ->assertJsonPath('athlete.club_name', 'Klub A')
+        ->assertJsonPath('athlete.membership.status', 'active')
+        ->assertJsonPath('athlete.membership.club.name', 'Klub A');
 });
 
 it('rejects /me without a token', function () {
@@ -66,4 +73,15 @@ it('logs out and revokes the token', function () {
     $this->withToken($token)->postJson('/api/auth/logout')->assertNoContent();
 
     expect($user->tokens()->count())->toBe(0);
+});
+
+it('sends the club logo URL with the profile (AR-019)', function () {
+    $club = Club::create(['name' => 'Klub A', 'logo_path' => 'club-logos/a.png']);
+    $athlete = makeAthlete($club->id);
+    Sanctum::actingAs($athlete->user);
+
+    $this->getJson('/api/me')->assertJsonPath('athlete.club_logo_url', Storage::disk('public')->url('club-logos/a.png'));
+    $club->update(['logo_path' => null]);
+    Sanctum::actingAs($athlete->user->fresh()); // the acting user caches its relations
+    $this->getJson('/api/me')->assertJsonPath('athlete.club_logo_url', null);
 });

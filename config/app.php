@@ -57,6 +57,9 @@ return [
     // Public athlete self-registration. Stays off until account deletion ships (AR-025).
     'registration_enabled' => (bool) env('REGISTRATION_ENABLED', false),
 
+    // Where people who cannot log in ask for account deletion, shown on /privacy (AR-025).
+    'privacy_contact' => env('PRIVACY_CONTACT'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ClubMembership;
 use App\Models\User;
 use App\Support\Phone;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -93,6 +94,30 @@ class AuthController extends Controller
         return $this->profile($request->user());
     }
 
+    /**
+     * Delete the athlete's own account (AR-025). The database cascades from the athlete profile
+     * to sessions, ends, arrows, attendance, memberships; personal plans go with the user. Score
+     * audit rows and product events stay, without anyone's identity.
+     */
+    public function destroy(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user->hasRole('athlete'), 403, 'Akun staf dihapus lewat admin.');
+        $data = $request->validate(['password' => ['required', 'string']], ['password.required' => 'Masukkan kata sandi.']);
+        if (! Hash::check($data['password'], $user->password)) {
+            throw ValidationException::withMessages(['password' => 'Kata sandi salah.']);
+        }
+
+        DB::transaction(function () use ($user) {
+            $user->tokens()->delete();
+            // Explicitly: deleting the user alone only clears athletes.user_id.
+            $user->athlete?->delete();
+            $user->delete();
+        });
+
+        return response()->noContent();
+    }
+
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()->delete();
@@ -107,7 +132,16 @@ class AuthController extends Controller
         return [
             'user' => [...$user->only('id', 'name', 'email', 'phone', 'role', 'club_id'), 'club_name' => $user->club?->name],
             'athlete' => $athlete
-                ? [...$athlete->only('id', 'name', 'club_id'), 'club_name' => $athlete->club?->name]
+                ? [
+                    ...$athlete->only('id', 'name', 'club_id'),
+                    'club_name' => $athlete->club?->name,
+                    'club_logo_url' => $athlete->club?->logoUrl(),
+                    'membership' => ClubMembership::stateFor($athlete),
+                ]
+                : null,
+            // Pending join requests, for the badge on the coach's home screen.
+            'club_requests' => $user->hasRole('coach', 'club_admin') && $user->club_id
+                ? ClubMembership::open()->where('club_id', $user->club_id)->count()
                 : null,
         ];
     }

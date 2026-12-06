@@ -17,7 +17,7 @@ class CatalogController extends Controller
 
     public function roundTemplates(Request $request)
     {
-        return ['data' => RoundTemplate::visibleTo($request->user()->catalogClubId())
+        return ['data' => RoundTemplate::catalog($request->user()->catalogClubId())
             ->with(['scoringProfile:id,code', 'targetFace:id,code'])->orderBy('id')->get()
             ->map(fn (RoundTemplate $t) => [
                 'code' => $t->code,

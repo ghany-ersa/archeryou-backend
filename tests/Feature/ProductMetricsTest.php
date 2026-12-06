@@ -107,3 +107,17 @@ it('prints the report from artisan', function () {
     Artisan::call('metrics:report', ['--as-of' => '2026-12-01', '--json' => true]);
     expect(json_decode(Artisan::output(), true)['metrics'][0]['value'])->toBe(100);
 });
+
+it('compares input speed of target face and keypad (AR-047)', function () {
+    $a = makeAthlete();
+    appEvent($a, 'end_input', '2026-11-30 10:00:00', ['method' => 'target', 'arrows' => 6, 'duration_ms' => 30000]); // 5 s/panah
+    appEvent($a, 'end_input', '2026-11-30 10:05:00', ['method' => 'target', 'arrows' => 6, 'duration_ms' => 18000]); // 3
+    appEvent($a, 'end_input', '2026-11-30 10:10:00', ['method' => 'target', 'arrows' => 3, 'duration_ms' => 12000]); // 4
+    appEvent($a, 'end_input', '2026-11-30 10:15:00', ['method' => 'keypad', 'arrows' => 6, 'duration_ms' => 12000]); // 2
+    appEvent($a, 'end_input', '2026-11-30 10:20:00', ['method' => 'mixed', 'arrows' => 6, 'duration_ms' => 60000]);
+
+    $m = collect((new ProductMetrics(CarbonImmutable::parse('2026-12-01')))->report())->keyBy('key');
+    expect($m['input_target']['value'])->toBe(4.0)
+        ->and($m['input_keypad']['value'])->toBe(2.0)
+        ->and($m['input_target']['detail'])->toContain('3 rambahan');
+});

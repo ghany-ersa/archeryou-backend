@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TargetFace extends Model
@@ -14,6 +15,12 @@ class TargetFace extends Model
     protected function casts(): array
     {
         return ['size_cm' => 'integer'];
+    }
+
+    /** How arrows on this face are scored (AR-043). A face without one cannot be picked for a plan. */
+    public function scoringProfile(): BelongsTo
+    {
+        return $this->belongsTo(ScoringProfile::class);
     }
 
     public function roundTemplates(): HasMany

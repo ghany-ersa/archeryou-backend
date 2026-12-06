@@ -40,6 +40,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('writes', fn (Request $request) => Limit::perMinute(60)
             ->by($request->user()?->id ?: $request->ip()));
 
+        // Training plans: generous for real use, a wall for a script filling the table.
+        RateLimiter::for('templates', fn (Request $request) => Limit::perHour(20)
+            ->by($request->user()?->id ?: $request->ip()));
+
+        // Join codes are 6 characters; this keeps guessing one far slower than asking the coach.
+        RateLimiter::for('club-code', fn (Request $request) => Limit::perMinute(10)
+            ->by($request->user()?->id ?: $request->ip()));
+
         // Events are batched (up to 50) after each outbox flush.
         RateLimiter::for('events', fn (Request $request) => Limit::perMinute(30)
             ->by($request->user()?->id ?: $request->ip()));

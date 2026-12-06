@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\ScopedToUserClub;
 use App\Http\Controllers\Controller;
 use App\Models\Athlete;
+use App\Models\ClubMembership;
 use App\Models\ClubSession;
 use App\Models\ClubSessionAttendance;
 use App\Models\RoundTemplate;
@@ -56,11 +57,14 @@ class ClubSessionController extends Controller
         $session = ClubSession::firstOrNew(['id' => $data['id']]);
         abort_if($session->exists && $session->club_id !== $clubId, 403, 'Pertemuan belongs to another club.');
 
-        $session->fill([
-            ...$this->attributes($data, $clubId),
-            'club_id' => $clubId,
-            'created_by' => $session->created_by ?? $request->user()->id,
-        ])->save();
+        DB::transaction(function () use ($session, $data, $clubId, $request) {
+            $session->fill([
+                ...$this->attributes($data, $clubId),
+                'club_id' => $clubId,
+                'created_by' => $session->created_by ?? $request->user()->id,
+            ])->save();
+            $this->syncInvites($session, $data);
+        });
 
         return $this->detail($session);
     }
@@ -75,7 +79,10 @@ class ClubSessionController extends Controller
         $this->clubSession($request, $clubSession);
         $data = $this->validated($request, ['date' => ['sometimes', 'date_format:Y-m-d']]);
 
-        $clubSession->fill($this->attributes($data, $clubSession->club_id))->save();
+        DB::transaction(function () use ($clubSession, $data) {
+            $clubSession->fill($this->attributes($data, $clubSession->club_id))->save();
+            $this->syncInvites($clubSession, $data);
+        });
 
         return $this->detail($clubSession);
     }
@@ -98,7 +105,7 @@ class ClubSessionController extends Controller
 
         $data = $request->validate([
             'entries' => ['present', 'array'],
-            'entries.*.athlete_id' => ['required', Rule::exists('athletes', 'id')->where('club_id', $clubSession->club_id)],
+            'entries.*.athlete_id' => ['required', Rule::in($this->roster($clubSession)->pluck('id')->all())],
             'entries.*.status' => ['required', Rule::in(array_keys(ClubSessionAttendance::STATUSES))],
             'entries.*.coach_note' => ['nullable', 'string'],
         ]);
@@ -126,6 +133,9 @@ class ClubSessionController extends Controller
 
         $sessions = ClubSession::where('club_id', $athlete->club_id)
             ->with(['roundTemplate:id,code', 'attendances' => fn ($q) => $q->where('athlete_id', $athlete->id)])
+            // Open to the whole club, or this athlete is invited (AR-005).
+            ->where(fn ($q) => $q->doesntHave('invitedAthletes')
+                ->orWhereHas('invitedAthletes', fn ($q) => $q->whereKey($athlete->id)))
             ->whereBetween('date', [$from, $to])
             ->orderByDesc('date')->orderByDesc('created_at')
             ->get();
@@ -156,11 +166,12 @@ class ClubSessionController extends Controller
         $attendances = $session->attendances->keyBy('athlete_id');
 
         $scores = TrainingSession::where('club_session_id', $session->id)
+            ->visibleToClub($session->club_id)
             ->withSum('arrows as arrows_total', 'value')
             ->withCount('arrows as arrows_count')
             ->get()->keyBy('athlete_id');
 
-        $athletes = Athlete::where('club_id', $session->club_id)->orderBy('name')->get();
+        $athletes = $this->roster($session);
 
         return ['data' => [
             'id' => $session->id,
@@ -168,13 +179,15 @@ class ClubSessionController extends Controller
             'title' => $session->title,
             'note' => $session->note,
             'round_template_code' => $session->roundTemplate?->code,
-            'attendance' => $athletes->map(function (Athlete $a) use ($attendances, $scores) {
+            'invited_athlete_ids' => $session->invitedAthletes()->pluck('athletes.id')->sort()->values(),
+            'attendance' => $athletes->map(function (Athlete $a) use ($attendances, $scores, $session) {
                 $row = $attendances->get($a->id);
                 $score = $scores->get($a->id);
 
                 return [
                     'athlete_id' => $a->id,
                     'athlete_name' => $a->name,
+                    'member' => $a->club_id === $session->club_id,
                     'status' => $row->status ?? self::DEFAULT_STATUS,
                     'coach_note' => $row->coach_note ?? null,
                     'training_session_id' => $score?->id,
@@ -185,6 +198,44 @@ class ClubSessionController extends Controller
         ]];
     }
 
+    /** Replace the invite list when the request sends one; only current club members. */
+    private function syncInvites(ClubSession $session, array $data): void
+    {
+        if (! array_key_exists('invited_athlete_ids', $data)) {
+            return;
+        }
+        $ids = array_values(array_unique($data['invited_athlete_ids'] ?? []));
+        $members = Athlete::where('club_id', $session->club_id)->whereIn('id', $ids)->count();
+        if ($members !== count($ids)) {
+            throw ValidationException::withMessages(['invited_athlete_ids' => 'Hanya anggota klub ini yang bisa diundang.']);
+        }
+        $session->invitedAthletes()->sync($ids);
+    }
+
+    /**
+     * Who belongs on this pertemuan's list: current members (a coach may fill in a past pertemuan
+     * for someone added today), former members who were in the club on its date, and anyone who
+     * already has an attendance row. Someone who left keeps the pertemuan they attended.
+     */
+    private function roster(ClubSession $session)
+    {
+        $date = $session->date->toDateString();
+        $former = ClubMembership::where('club_id', $session->club_id)
+            ->whereIn('status', ['left', 'removed'])
+            ->whereDate('joined_at', '<=', $date)
+            ->whereDate('ended_at', '>', $date)
+            ->pluck('athlete_id');
+
+        // An invite list replaces "members on that date" with the invitees (AR-005).
+        $invited = $session->invitedAthletes()->pluck('athletes.id');
+        $expected = $invited->isNotEmpty() ? $invited
+            : Athlete::where('club_id', $session->club_id)->pluck('id')->merge($former);
+
+        return Athlete::whereIn('id', $expected->merge($session->attendances()->pluck('athlete_id'))->unique())
+            ->orderBy('name')
+            ->get();
+    }
+
     /** `date` is required on create and optional on update; the rest is shared. */
     private function validated(Request $request, array $extra): array
     {
@@ -193,6 +244,9 @@ class ClubSessionController extends Controller
             'title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'note' => ['sometimes', 'nullable', 'string'],
             'round_template_code' => ['sometimes', 'nullable', 'string'],
+            // null or [] = the whole club.
+            'invited_athlete_ids' => ['sometimes', 'nullable', 'array'],
+            'invited_athlete_ids.*' => ['integer', 'distinct'],
         ]);
     }
 
@@ -203,7 +257,7 @@ class ClubSessionController extends Controller
 
         if (array_key_exists('round_template_code', $data)) {
             $attributes['round_template_id'] = $data['round_template_code'] === null ? null
-                : RoundTemplate::visibleTo($clubId)->where('code', $data['round_template_code'])->value('id')
+                : RoundTemplate::catalog($clubId)->where('code', $data['round_template_code'])->value('id')
                     ?? throw ValidationException::withMessages([
                         'round_template_code' => 'Template ronde tidak ada di katalog klub.',
                     ]);

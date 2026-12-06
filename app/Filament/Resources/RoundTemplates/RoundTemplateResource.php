@@ -21,7 +21,15 @@ use Illuminate\Database\Eloquent\Builder;
 
 class RoundTemplateResource extends Resource
 {
-    use ScopedToClub;
+    use ScopedToClub {
+        getEloquentQuery as clubScopedQuery;
+    }
+
+    /** Athletes' own training plans are private (AR-042), even to admins browsing the catalog. */
+    public static function getEloquentQuery(): Builder
+    {
+        return static::clubScopedQuery()->whereNull('user_id');
+    }
 
     protected static ?string $model = RoundTemplate::class;
 

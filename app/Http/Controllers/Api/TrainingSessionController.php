@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Concerns\ResolvesAthletes;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\EndResource;
 use App\Http\Resources\TrainingSessionResource;
+use App\Models\Athlete;
 use App\Models\End;
 use App\Models\RoundTemplate;
 use App\Models\ScoreAuditLog;
@@ -57,13 +58,22 @@ class TrainingSessionController extends Controller
      */
     public function store(Request $request)
     {
-        $athlete = $this->athlete($request);
-        $catalog = RoundTemplate::visibleTo($request->user()->catalogClubId());
+        $user = $request->user();
+        $coach = $this->isCoach($request);
+        if ($coach) {
+            // AR-017: a coach starts a session for a member, always inside a pertemuan of the club.
+            $request->validate(['athlete_id' => ['required', 'integer', Rule::exists('athletes', 'id')->where('club_id', $user->club_id)]]);
+            $athlete = Athlete::findOrFail($request->integer('athlete_id'));
+            $catalog = RoundTemplate::catalog($user->club_id);
+        } else {
+            $athlete = $this->athlete($request);
+            $catalog = RoundTemplate::usableBy($user);
+        }
 
         $data = $request->validate([
             'id' => ['required', 'uuid'],
             'round_template_code' => ['required', 'string', Rule::in((clone $catalog)->pluck('code'))],
-            'club_session_id' => ['nullable', 'uuid', Rule::exists('club_sessions', 'id')->where('club_id', $athlete->club_id)],
+            'club_session_id' => [$coach ? 'required' : 'nullable', 'uuid', Rule::exists('club_sessions', 'id')->where('club_id', $athlete->club_id)],
             'date' => ['required', 'date_format:Y-m-d'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -115,13 +125,14 @@ class TrainingSessionController extends Controller
             'arrows.*.id' => ['sometimes', 'uuid'],
             'arrows.*.idx' => ['required', 'integer', 'min:0'],
             'arrows.*.label' => ['required', 'string'],
-            'arrows.*.x' => ['nullable', 'numeric'],
-            'arrows.*.y' => ['nullable', 'numeric'],
+            // A position is both coordinates or neither; the frame around the face ends near 1.1.
+            'arrows.*.x' => ['nullable', 'numeric', 'between:-2,2', 'required_with:arrows.*.y'],
+            'arrows.*.y' => ['nullable', 'numeric', 'between:-2,2', 'required_with:arrows.*.x'],
         ]);
         $base = $data['base_version'] ?? 0;
         $scorer = new EndScorer($template->scoringProfile->zones);
 
-        return DB::transaction(function () use ($model, $number, $data, $base, $scorer) {
+        return DB::transaction(function () use ($request, $model, $number, $data, $base, $scorer) {
             // Serialises writes to one session, so two requests cannot both create end $number.
             TrainingSession::whereKey($model->id)->lockForUpdate()->first();
             $end = $model->ends()->where('number', $number)->orderByDesc('version')->with('arrows')->first();
@@ -140,7 +151,7 @@ class TrainingSessionController extends Controller
             $end ??= new End(['training_session_id' => $model->id, 'number' => $number]);
             $end->fill(['version' => $base + 1])->save();
             $this->replaceArrows($end, $scorer, $data['arrows'], 'arrows');
-            ScoreAuditLog::record($end, $old === null ? 'created' : 'updated', 'api', $old);
+            ScoreAuditLog::record($end, $old === null ? 'created' : 'updated', $this->source($request), $old);
 
             return EndResource::make($end->load('arrows'))->response()->setStatusCode($old === null ? 201 : 200);
         });
@@ -156,7 +167,7 @@ class TrainingSessionController extends Controller
         $model = $this->ownedSession($request, $session);
         $base = (int) $request->validate(['base_version' => ['required', 'integer', 'min:1']])['base_version'];
 
-        return DB::transaction(function () use ($model, $number, $base) {
+        return DB::transaction(function () use ($request, $model, $number, $base) {
             TrainingSession::whereKey($model->id)->lockForUpdate()->first();
             $end = $model->ends()->where('number', $number)->orderByDesc('version')->with('arrows')->first();
 
@@ -170,7 +181,7 @@ class TrainingSessionController extends Controller
                 return $this->endConflict($end, 'Rambahan ini sudah diubah di tempat lain. Data terbaru dari server dipakai.');
             }
 
-            ScoreAuditLog::record($end, 'deleted', 'api', $end->snapshot());
+            ScoreAuditLog::record($end, 'deleted', $this->source($request), $end->snapshot());
             $end->delete();
 
             return response()->noContent();
@@ -203,20 +214,45 @@ class TrainingSessionController extends Controller
     }
 
     /** A live session of the logged in athlete; deleted sessions are a 404. */
+    /**
+     * The athlete's own session, or (AR-017) a session a coach or club admin may score: of a
+     * current member of their club and linked to a pertemuan of that club.
+     */
     private function ownedSession(Request $request, string $id): TrainingSession
     {
-        $athlete = $this->athlete($request);
-        $session = TrainingSession::findOrFail($id);
-        abort_unless($session->athlete_id == $athlete->id, 403, 'Training session belongs to another athlete.');
+        $session = TrainingSession::with(['athlete:id,club_id', 'clubSession:id,club_id'])->findOrFail($id);
+        $user = $request->user();
+        if ($user->athlete && $session->athlete_id === $user->athlete->id) {
+            return $session;
+        }
+        abort_unless(
+            $this->isCoach($request)
+                && $session->clubSession?->club_id === $user->club_id
+                && $session->athlete?->club_id === $user->club_id,
+            403, 'Training session belongs to another athlete.',
+        );
 
         return $session;
+    }
+
+    private function isCoach(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user->hasRole('coach', 'club_admin') && $user->club_id !== null;
+    }
+
+    /** Audit source: a coach's write is told apart from the athlete's own. */
+    private function source(Request $request): string
+    {
+        return $this->isCoach($request) ? 'coach' : 'api';
     }
 
     /** @deprecated Bulk offline sync for app builds before the online-first change; new clients use store/putEnd. */
     public function sync(Request $request)
     {
         $athlete = $this->athlete($request);
-        $catalog = RoundTemplate::visibleTo($request->user()->catalogClubId());
+        $catalog = RoundTemplate::usableBy($request->user());
 
         $data = $request->validate([
             'sessions' => ['present', 'array', 'max:'.self::MAX_SESSIONS],
@@ -362,6 +398,9 @@ class TrainingSessionController extends Controller
     /**
      * Checks every label against the profile first, so an unknown one comes back as a 422 on
      * `$errorKey.{index}.label` instead of a 500 halfway through the write.
+     *
+     * AR-046: when an arrow carries a position, the position decides the score. A label that
+     * does not match it is rejected rather than stored, so x/y can be trusted for analysis.
      */
     private function replaceArrows(End $end, EndScorer $scorer, array $arrows, string $errorKey): void
     {
@@ -370,6 +409,15 @@ class TrainingSessionController extends Controller
                 $scorer->zone($a['label']);
             } catch (InvalidArgumentException $ex) {
                 throw ValidationException::withMessages(["$errorKey.$k.label" => $ex->getMessage()]);
+            }
+
+            if (isset($a['x'], $a['y']) && $scorer->canPlot()) {
+                $expected = $scorer->zoneAt((float) $a['x'], (float) $a['y'])['label'];
+                if ($expected !== $a['label']) {
+                    throw ValidationException::withMessages([
+                        "$errorKey.$k.label" => "Nilai {$a['label']} tidak cocok dengan posisi panah (posisi itu bernilai $expected).",
+                    ]);
+                }
             }
         }
 

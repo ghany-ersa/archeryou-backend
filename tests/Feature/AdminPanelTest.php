@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Resources\ClubMemberships\Pages\ManageClubMemberships;
 use App\Filament\Resources\Divisions\Pages\ManageDivisions;
 use App\Filament\Resources\Ends\EndResource;
 use App\Filament\Resources\Ends\Pages\ManageEnds;
@@ -7,7 +8,9 @@ use App\Filament\Resources\RoundTemplates\Pages\ManageRoundTemplates;
 use App\Filament\Resources\ScoreAuditLogs\Pages\ManageScoreAuditLogs;
 use App\Filament\Resources\ScoreAuditLogs\ScoreAuditLogResource;
 use App\Filament\Resources\Users\Pages\ManageUsers;
+use App\Filament\Widgets\ProductMetricsWidget;
 use App\Models\Club;
+use App\Models\ClubMembership;
 use App\Models\Division;
 use App\Models\End;
 use App\Models\RoundTemplate;
@@ -165,4 +168,46 @@ it('scopes scores and audit logs to the club admin own club', function () {
         ->and(ScoreAuditLogResource::getDeleteAuthorizationResponse($mine)->allowed())->toBeFalse()
         ->and(EndResource::getCreateAuthorizationResponse()->allowed())->toBeFalse()
         ->and(EndResource::getDeleteAuthorizationResponse($own)->allowed())->toBeFalse();
+});
+
+it('shows membership history and lets admins decide join requests (AR-026)', function () {
+    seedClubFixture();
+    $club = Club::first();
+    $other = Club::create(['name' => 'Klub Lain']);
+    $budi = makeAthlete();
+    $sari = makeAthlete();
+    $foreign = makeAthlete();
+    $request = ClubMembership::create(['athlete_id' => $budi->id, 'club_id' => $club->id, 'status' => 'pending', 'requested_at' => now()]);
+    $toReject = ClubMembership::create(['athlete_id' => $sari->id, 'club_id' => $club->id, 'status' => 'pending', 'requested_at' => now()]);
+    $elsewhere = ClubMembership::create(['athlete_id' => $foreign->id, 'club_id' => $other->id, 'status' => 'pending', 'requested_at' => now()]);
+
+    $this->actingAs(User::where('role', 'club_admin')->first());
+    Livewire::test(ManageClubMemberships::class)
+        ->assertCanSeeTableRecords([$request, $toReject])
+        ->assertCanNotSeeTableRecords([$elsewhere])
+        ->callAction(TestAction::make('approve')->table($request))
+        ->callAction(TestAction::make('reject')->table($toReject), ['note' => 'Bukan anggota'])
+        ->assertActionHidden(TestAction::make('approve')->table($request->refresh()));
+
+    expect($budi->refresh()->club_id)->toBe($club->id)
+        ->and($toReject->refresh())->status->toBe('rejected')->note->toBe('Bukan anggota');
+
+    $this->actingAs(User::where('role', 'admin')->first())->get('/admin/club-memberships')->assertOk();
+});
+
+it('shows the product metrics on the admin dashboard only (AR-021)', function () {
+    seedClubFixture();
+
+    // Widgets load lazily, so render the widget itself rather than the dashboard HTML.
+    $this->actingAs(User::where('role', 'admin')->first())->get('/admin')->assertOk();
+    expect(ProductMetricsWidget::canView())->toBeTrue();
+    Livewire::test(ProductMetricsWidget::class)
+        ->assertSee('Metrik produk, 7 hari terakhir')->assertSee('Atlet aktif mingguan')->assertSee('Waktu input keypad');
+
+    $this->actingAs(User::where('role', 'club_admin')->first());
+    expect(ProductMetricsWidget::canView())->toBeFalse();
+
+    expect(ProductMetricsWidget::format(['value' => 66.67, 'unit' => '%']))->toBe('66,67%')
+        ->and(ProductMetricsWidget::format(['value' => 2.0, 'unit' => 'latihan/atlet']))->toBe('2 latihan/atlet')
+        ->and(ProductMetricsWidget::format(['value' => null, 'unit' => '%']))->toBe('Belum ada data');
 });

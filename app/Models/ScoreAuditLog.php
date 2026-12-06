@@ -15,7 +15,7 @@ class ScoreAuditLog extends Model
         'deleted' => 'Dihapus',
     ];
 
-    public const SOURCES = ['sync' => 'Sync', 'admin' => 'Panel admin', 'api' => 'API'];
+    public const SOURCES = ['sync' => 'Sync', 'admin' => 'Panel admin', 'api' => 'API', 'coach' => 'Pelatih'];
 
     /** Log rows are append-only, so there is nothing for `updated_at` to record. */
     public const UPDATED_AT = null;

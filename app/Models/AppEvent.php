@@ -17,7 +17,7 @@ class AppEvent extends Model
      * - outbox_rejected: {status, count?} HTTP status the server refused the end(s) with
      * - outbox_discarded: {count} ends still queued when the user logged out
      */
-    public const NAMES = ['card_shared', 'outbox_sent', 'outbox_rejected', 'outbox_discarded'];
+    public const NAMES = ['card_shared', 'outbox_sent', 'outbox_rejected', 'outbox_discarded', 'end_input'];
 
     protected $guarded = [];
 

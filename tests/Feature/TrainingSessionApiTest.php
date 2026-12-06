@@ -208,3 +208,27 @@ it('does not let the old bulk sync bring a deleted end back', function () {
 
     expect(End::count())->toBe(0)->and(End::withTrashed()->sole()->version)->toBe(1);
 });
+
+it('lets the position decide the score when x/y are sent (AR-046)', function () {
+    $this->postJson('/api/training-sessions', $this->body);
+    $base = "/api/training-sessions/{$this->id}/ends";
+
+    // Label matches the position (on the X/10 line counts as X), keypad arrows need no position.
+    $this->putJson("$base/1", ['base_version' => 0, 'arrows' => [
+        ['idx' => 0, 'label' => 'X', 'x' => 0.05, 'y' => 0],
+        ['idx' => 1, 'label' => 'M', 'x' => 0.9, 'y' => 0.9],
+        ['idx' => 2, 'label' => '7'],
+    ]])->assertCreated();
+
+    $this->putJson("$base/2", ['base_version' => 0, 'arrows' => [
+        ['idx' => 0, 'label' => '10', 'x' => 0.3, 'y' => 0],
+    ]])->assertUnprocessable()
+        ->assertJsonPath('errors', ['arrows.0.label' => ['Nilai 10 tidak cocok dengan posisi panah (posisi itu bernilai 8).']]);
+
+    $this->putJson("$base/2", ['base_version' => 0, 'arrows' => [['idx' => 0, 'label' => '8', 'x' => 0.3]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('arrows.0.y');
+    $this->putJson("$base/2", ['base_version' => 0, 'arrows' => [['idx' => 0, 'label' => 'M', 'x' => 5, 'y' => 0]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('arrows.0.x');
+
+    expect(End::count())->toBe(1);
+});

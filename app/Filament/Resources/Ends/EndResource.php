@@ -42,9 +42,10 @@ class EndResource extends Resource
     {
         $query = parent::getEloquentQuery()->with('trainingSession.athlete', 'arrows');
 
+        // Only training the club may see (AR-023): created while the athlete was a member.
         return static::user()->isAdmin() ? $query : $query->whereHas(
-            'trainingSession.athlete',
-            fn (Builder $q) => $q->where('club_id', static::user()->club_id),
+            'trainingSession',
+            fn (Builder $q) => $q->visibleToClub(static::user()->club_id),
         );
     }
 

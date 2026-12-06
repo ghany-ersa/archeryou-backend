@@ -35,7 +35,7 @@ it('creates a pertemuan with every athlete on the attendance list', function () 
         ->assertJsonPath('data.round_template_code', 'horsebow_20m_10ring')
         ->assertJsonCount(2, 'data.attendance')
         ->assertJsonPath('data.attendance.0', [
-            'athlete_id' => $this->budi->id, 'athlete_name' => 'Budi', 'status' => 'absent',
+            'athlete_id' => $this->budi->id, 'athlete_name' => 'Budi', 'member' => true, 'status' => 'absent',
             'coach_note' => null, 'training_session_id' => null, 'total' => null, 'arrows' => null,
         ]);
 
@@ -263,4 +263,34 @@ it('forbids a coach without a club', function () {
     Sanctum::actingAs(tap(staff('coach', $this->clubA), fn ($user) => $user->update(['club_id' => null])));
 
     $this->getJson('/api/club/sessions')->assertForbidden();
+});
+
+it('invites some athletes only (AR-005)', function () {
+    $outsider = makeAthlete($this->clubB->id);
+
+    $this->postJson('/api/club/sessions', createSession($this->id, ['invited_athlete_ids' => [$this->sari->id]]))
+        ->assertOk()
+        ->assertJsonPath('data.invited_athlete_ids', [$this->sari->id])
+        ->assertJsonCount(1, 'data.attendance')
+        ->assertJsonPath('data.attendance.0.athlete_id', $this->sari->id);
+
+    $this->putJson("/api/club/sessions/{$this->id}/attendance", ['entries' => [
+        ['athlete_id' => $this->budi->id, 'status' => 'present'],
+    ]])->assertUnprocessable();
+    $this->patchJson("/api/club/sessions/{$this->id}", ['invited_athlete_ids' => [$outsider->id]])
+        ->assertUnprocessable()->assertJsonValidationErrors('invited_athlete_ids');
+
+    // Only the invitee sees it.
+    Sanctum::actingAs($this->budi->user);
+    $this->getJson('/api/my/club-sessions?from=2026-11-01&to=2026-11-30')->assertJsonCount(0, 'data');
+    Sanctum::actingAs($this->sari->user);
+    $this->getJson('/api/my/club-sessions?from=2026-11-01&to=2026-11-30')->assertJsonCount(1, 'data');
+
+    // Clearing the list opens it to the whole club again; leaving the key out keeps it.
+    Sanctum::actingAs($this->coach);
+    $this->patchJson("/api/club/sessions/{$this->id}", ['title' => 'Ganti judul'])
+        ->assertJsonPath('data.invited_athlete_ids', [$this->sari->id]);
+    $this->patchJson("/api/club/sessions/{$this->id}", ['invited_athlete_ids' => null])
+        ->assertJsonPath('data.invited_athlete_ids', [])
+        ->assertJsonCount(2, 'data.attendance');
 });

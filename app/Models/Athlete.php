@@ -10,6 +10,9 @@ class Athlete extends Model
 {
     protected $guarded = [];
 
+    /** Who and why for the next `club_id` change; set by moveToClub(), not a column. */
+    private array $clubChange = [];
+
     /**
      * `division` (string code) and `division_id` describe the same thing: the string is the
      * original Phase 1 contract that older app versions still read, the id is the relation.
@@ -17,6 +20,19 @@ class Athlete extends Model
      */
     protected static function booted(): void
     {
+        // Every way `club_id` changes (API, admin panel, seeders) leaves a membership record, so
+        // the window a club may see never depends on the caller remembering to write one.
+        static::created(function (self $athlete) {
+            if ($athlete->club_id !== null) {
+                $athlete->recordClubChange();
+            }
+        });
+        static::updated(function (self $athlete) {
+            if ($athlete->wasChanged('club_id')) {
+                $athlete->recordClubChange();
+            }
+        });
+
         static::saving(function (self $athlete) {
             // Age classes read `birth_year`, so a full birth date decides it.
             if ($athlete->isDirty('birth_date') && $athlete->birth_date) {
@@ -47,6 +63,57 @@ class Athlete extends Model
     public function club(): BelongsTo
     {
         return $this->belongsTo(Club::class);
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(ClubMembership::class);
+    }
+
+    /**
+     * Join, leave or switch clubs. [endStatus] is how the current membership ends (`left` or
+     * `removed`); [request] is the pending row being approved, if any.
+     */
+    public function moveToClub(?int $clubId, string $endStatus = 'left', ?User $by = null, ?string $note = null, ?ClubMembership $request = null): void
+    {
+        $this->clubChange = compact('endStatus', 'by', 'note', 'request');
+        try {
+            $this->club_id = $clubId;
+            $this->save();
+        } finally {
+            $this->clubChange = [];
+        }
+    }
+
+    private function recordClubChange(): void
+    {
+        $now = now();
+        $by = $this->clubChange['by'] ?? auth()->user();
+
+        $this->memberships()->where('status', 'active')->update([
+            'status' => $this->clubChange['endStatus'] ?? 'left',
+            'ended_at' => $now,
+            'ended_by' => $by?->id,
+            'note' => $this->clubChange['note'] ?? null,
+        ]);
+
+        // Athlete accounts mirror the club too, so the club catalog follows them in and out.
+        if ($this->user?->hasRole('athlete') && $this->user->club_id !== $this->club_id) {
+            $this->user->update(['club_id' => $this->club_id]);
+        }
+
+        if ($this->club_id === null) {
+            return;
+        }
+
+        $request = $this->clubChange['request'] ?? null;
+        $period = ['status' => 'active', 'joined_at' => $now, 'decided_at' => $now, 'decided_by' => $by?->id];
+        $request
+            ? $request->update($period)
+            : $this->memberships()->create(['club_id' => $this->club_id, 'requested_at' => $now, ...$period]);
+
+        // Other requests are moot once the athlete is in a club.
+        $this->memberships()->where('status', 'pending')->update(['status' => 'cancelled', 'decided_at' => $now]);
     }
 
     public function divisionRef(): BelongsTo

@@ -9,6 +9,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -37,6 +38,13 @@ class ClubResource extends Resource
                 TextInput::make('name')
                     ->required(),
                 TextInput::make('city'),
+                // Shown on share cards next to the app logo (AR-019). Square works best.
+                FileUpload::make('logo_path')
+                    ->label('Logo klub')
+                    ->image()
+                    ->disk('public')
+                    ->directory('club-logos')
+                    ->maxSize(512),
             ]);
     }
 

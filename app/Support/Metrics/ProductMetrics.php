@@ -59,6 +59,14 @@ final class ProductMetrics
         $discarded = $of('outbox_discarded')->sum($ends);
         $outboxTotal = $sent->count() + $rejected + $discarded;
 
+        // AR-047: seconds per arrow from the first arrow of a new end to saving it, by input method.
+        $perArrow = fn (string $method): Collection => $of('end_input')
+            ->filter(fn (AppEvent $e) => ($e->properties['method'] ?? null) === $method && ($e->properties['arrows'] ?? 0) > 0)
+            ->map(fn (AppEvent $e) => $e->properties['duration_ms'] / 1000 / $e->properties['arrows']);
+        $median = fn (Collection $v): ?float => $v->isEmpty() ? null : round((float) $v->median(), 1);
+        $target = $perArrow('target');
+        $keypad = $perArrow('keypad');
+
         $percent = fn (int $part, int $whole): ?float => $whole === 0 ? null : round($part / $whole * 100, 1);
         $ratio = fn (int $part, int $whole, int $scale = 1): ?float => $whole === 0 ? null : round($part / $whole * $scale, 2);
 
@@ -87,6 +95,16 @@ final class ProductMetrics
                 'key' => 'delivery', 'label' => 'Keberhasilan kirim', 'unit' => '%', 'target' => '≥99%',
                 'value' => $percent($sentWithinDay, $outboxTotal),
                 'detail' => "{$sentWithinDay} dari {$outboxTotal} rambahan antrean diterima ≤24 jam",
+            ],
+            [
+                'key' => 'input_target', 'label' => 'Waktu input target face', 'unit' => 'detik/panah', 'target' => 'bandingkan dengan keypad',
+                'value' => $median($target),
+                'detail' => "median dari {$target->count()} rambahan yang dibidik di target face",
+            ],
+            [
+                'key' => 'input_keypad', 'label' => 'Waktu input keypad', 'unit' => 'detik/panah', 'target' => 'bandingkan dengan target face',
+                'value' => $median($keypad),
+                'detail' => "median dari {$keypad->count()} rambahan lewat keypad",
             ],
             [
                 'key' => 'data_loss', 'label' => 'Kehilangan data', 'unit' => 'rambahan', 'target' => '0',

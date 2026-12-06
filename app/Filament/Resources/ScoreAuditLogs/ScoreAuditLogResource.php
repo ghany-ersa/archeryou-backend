@@ -100,10 +100,8 @@ class ScoreAuditLogResource extends Resource
 
     protected static function scopeToClub(Builder $query, int $clubId): Builder
     {
-        return $query->whereHas(
-            'end.trainingSession.athlete',
-            fn (Builder $q) => $q->where('club_id', $clubId),
-        );
+        // Only training the club may see (AR-023): created while the athlete was a member.
+        return $query->whereHas('end.trainingSession', fn (Builder $q) => $q->visibleToClub($clubId));
     }
 
     public static function getPages(): array
