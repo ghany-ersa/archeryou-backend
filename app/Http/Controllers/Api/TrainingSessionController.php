@@ -59,7 +59,8 @@ class TrainingSessionController extends Controller
     public function store(Request $request)
     {
         $user = $request->user();
-        $coach = $this->isCoach($request);
+        // A coach who sends no athlete_id is training themselves, so they take the athlete path.
+        $coach = $this->isCoach($request) && $request->filled('athlete_id');
         if ($coach) {
             // AR-017: a coach starts a session for a member, always inside a pertemuan of the club.
             $request->validate(['athlete_id' => ['required', 'integer', Rule::exists('athletes', 'id')->where('club_id', $user->club_id)]]);
