@@ -64,6 +64,7 @@ class ClubSessionController extends Controller
                 'created_by' => $session->created_by ?? $request->user()->id,
             ])->save();
             $this->syncInvites($session, $data);
+            $this->syncAssignments($session, $data);
         });
 
         return $this->detail($session);
@@ -82,6 +83,7 @@ class ClubSessionController extends Controller
         DB::transaction(function () use ($clubSession, $data) {
             $clubSession->fill($this->attributes($data, $clubSession->club_id))->save();
             $this->syncInvites($clubSession, $data);
+            $this->syncAssignments($clubSession, $data);
         });
 
         return $this->detail($clubSession);
@@ -132,7 +134,11 @@ class ClubSessionController extends Controller
         [$from, $to] = $this->range($request);
 
         $sessions = ClubSession::where('club_id', $athlete->club_id)
-            ->with(['roundTemplate:id,code', 'attendances' => fn ($q) => $q->where('athlete_id', $athlete->id)])
+            ->with([
+                'roundTemplate:id,code',
+                'attendances' => fn ($q) => $q->where('athlete_id', $athlete->id),
+                'assignments' => fn ($q) => $q->where('athlete_id', $athlete->id)->with('roundTemplate:id,code'),
+            ])
             // Open to the whole club, or this athlete is invited (AR-005).
             ->where(fn ($q) => $q->doesntHave('invitedAthletes')
                 ->orWhereHas('invitedAthletes', fn ($q) => $q->whereKey($athlete->id)))
@@ -154,6 +160,8 @@ class ClubSessionController extends Controller
                 'note' => $s->note,
                 'round_template_code' => $s->roundTemplate?->code,
                 'my_status' => $mine->status ?? self::DEFAULT_STATUS,
+                // What the coach set for this athlete (AR-067), else the pertemuan's template.
+                'my_round_template_code' => $s->assignments->first()?->roundTemplate?->code ?? $s->roundTemplate?->code,
                 'my_coach_note' => $mine->coach_note ?? null,
                 'my_training_session_id' => $scored[$s->id] ?? null,
             ];
@@ -162,14 +170,18 @@ class ClubSessionController extends Controller
 
     private function detail(ClubSession $session): array
     {
-        $session->load(['roundTemplate:id,code', 'attendances']);
+        $session->load(['roundTemplate:id,code', 'attendances', 'assignments.roundTemplate:id,code']);
         $attendances = $session->attendances->keyBy('athlete_id');
+        $assigned = $session->assignments->keyBy('athlete_id');
 
+        // Several per athlete when they moved to another distance mid-pertemuan (AR-067).
         $scores = TrainingSession::where('club_session_id', $session->id)
             ->visibleToClub($session->club_id)
+            ->with('roundTemplate.scoringProfile:id,zones')
             ->withSum('arrows as arrows_total', 'value')
             ->withCount('arrows as arrows_count')
-            ->get()->keyBy('athlete_id');
+            ->orderBy('created_at')
+            ->get()->groupBy('athlete_id');
 
         $athletes = $this->roster($session);
 
@@ -180,9 +192,19 @@ class ClubSessionController extends Controller
             'note' => $session->note,
             'round_template_code' => $session->roundTemplate?->code,
             'invited_athlete_ids' => $session->invitedAthletes()->pluck('athletes.id')->sort()->values(),
-            'attendance' => $athletes->map(function (Athlete $a) use ($attendances, $scores, $session) {
+            'athlete_templates' => $session->assignments->map(fn ($r) => [
+                'athlete_id' => $r->athlete_id, 'round_template_code' => $r->roundTemplate?->code,
+            ])->sortBy('athlete_id')->values(),
+            'attendance' => $athletes->map(function (Athlete $a) use ($attendances, $scores, $session, $assigned) {
                 $row = $attendances->get($a->id);
-                $score = $scores->get($a->id);
+                $mine = ($scores->get($a->id) ?? collect())->map(fn (TrainingSession $t) => [
+                    'training_session_id' => $t->id,
+                    'round_template_code' => $t->roundTemplate->code,
+                    'total' => (int) $t->arrows_total,
+                    'arrows' => $t->arrows_count,
+                    'score_pct' => self::scorePct($t),
+                ])->values();
+                $latest = $mine->last();
 
                 return [
                     'athlete_id' => $a->id,
@@ -190,12 +212,39 @@ class ClubSessionController extends Controller
                     'member' => $a->club_id === $session->club_id,
                     'status' => $row->status ?? self::DEFAULT_STATUS,
                     'coach_note' => $row->coach_note ?? null,
-                    'training_session_id' => $score?->id,
-                    'total' => $score ? (int) $score->arrows_total : null,
-                    'arrows' => $score?->arrows_count,
+                    // The round this athlete is meant to shoot: their own, else the pertemuan's.
+                    'round_template_code' => $assigned->get($a->id)?->roundTemplate?->code ?? $session->roundTemplate?->code,
+                    'assigned' => $assigned->has($a->id),
+                    // Latest linked session, as before; `sessions` has all of them.
+                    'training_session_id' => $latest['training_session_id'] ?? null,
+                    'total' => $latest['total'] ?? null,
+                    'arrows' => $latest['arrows'] ?? null,
+                    'sessions' => $mine,
                 ];
             })->values(),
         ]];
+    }
+
+    /** Replace the per-athlete rounds when the request sends them (AR-067). */
+    private function syncAssignments(ClubSession $session, array $data): void
+    {
+        if (! array_key_exists('athlete_templates', $data)) {
+            return;
+        }
+        $rows = collect($data['athlete_templates'] ?? [])->filter(fn ($r) => $r['round_template_code'] !== null);
+        $members = Athlete::where('club_id', $session->club_id)->whereIn('id', $rows->pluck('athlete_id'))->count();
+        if ($members !== $rows->count()) {
+            throw ValidationException::withMessages(['athlete_templates' => 'Hanya anggota klub ini yang bisa diberi jarak.']);
+        }
+        $templates = RoundTemplate::catalog($session->club_id)->whereIn('code', $rows->pluck('round_template_code'))->pluck('id', 'code');
+        if ($unknown = $rows->pluck('round_template_code')->diff($templates->keys())->first()) {
+            throw ValidationException::withMessages(['athlete_templates' => "Template ronde {$unknown} tidak ada di katalog klub."]);
+        }
+
+        $session->assignments()->delete();
+        foreach ($rows as $r) {
+            $session->assignments()->create(['athlete_id' => $r['athlete_id'], 'round_template_id' => $templates[$r['round_template_code']]]);
+        }
     }
 
     /** Replace the invite list when the request sends one; only current club members. */
@@ -247,6 +296,10 @@ class ClubSessionController extends Controller
             // null or [] = the whole club.
             'invited_athlete_ids' => ['sometimes', 'nullable', 'array'],
             'invited_athlete_ids.*' => ['integer', 'distinct'],
+            // AR-067: the whole list of per-athlete rounds; a null code means "the default".
+            'athlete_templates' => ['sometimes', 'nullable', 'array'],
+            'athlete_templates.*.athlete_id' => ['required', 'integer', 'distinct'],
+            'athlete_templates.*.round_template_code' => ['present', 'nullable', 'string'],
         ]);
     }
 
@@ -264,6 +317,14 @@ class ClubSessionController extends Controller
         }
 
         return $attributes;
+    }
+
+    /** Share of the maximum, so totals at different distances and faces read on one scale. */
+    private static function scorePct(TrainingSession $t): ?float
+    {
+        $top = max(array_map(fn ($z) => (int) $z['value'], $t->roundTemplate->scoringProfile->zones));
+
+        return $t->arrows_count === 0 || $top === 0 ? null : round($t->arrows_total / ($t->arrows_count * $top) * 100, 1);
     }
 
     private function clubSession(Request $request, ClubSession $session): ClubSession

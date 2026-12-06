@@ -45,6 +45,12 @@ class ClubSession extends Model
         return $this->belongsToMany(Athlete::class, 'club_session_invitations')->withTimestamps();
     }
 
+    /** Per-athlete rounds (AR-067); athletes without one shoot the pertemuan's template. */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(ClubSessionAssignment::class);
+    }
+
     public function trainingSessions(): HasMany
     {
         return $this->hasMany(TrainingSession::class);

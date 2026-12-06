@@ -36,7 +36,8 @@ it('creates a pertemuan with every athlete on the attendance list', function () 
         ->assertJsonCount(2, 'data.attendance')
         ->assertJsonPath('data.attendance.0', [
             'athlete_id' => $this->budi->id, 'athlete_name' => 'Budi', 'member' => true, 'status' => 'absent',
-            'coach_note' => null, 'training_session_id' => null, 'total' => null, 'arrows' => null,
+            'coach_note' => null, 'round_template_code' => 'horsebow_20m_10ring', 'assigned' => false,
+            'training_session_id' => null, 'total' => null, 'arrows' => null, 'sessions' => [],
         ]);
 
     expect(ClubSession::find($this->id)->created_by)->toBe($this->coach->id);
@@ -216,7 +217,8 @@ it('lets an athlete read their own pertemuan list read-only', function () {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0', [
             'id' => $this->id, 'date' => '2026-11-28', 'title' => 'Latihan Rutin', 'note' => null,
-            'round_template_code' => 'horsebow_20m_10ring', 'my_status' => 'late', 'my_coach_note' => 'Terlambat 10 menit',
+            'round_template_code' => 'horsebow_20m_10ring', 'my_status' => 'late',
+            'my_round_template_code' => 'horsebow_20m_10ring', 'my_coach_note' => 'Terlambat 10 menit',
             'my_training_session_id' => $sessionId,
         ]);
 
@@ -293,4 +295,47 @@ it('invites some athletes only (AR-005)', function () {
     $this->patchJson("/api/club/sessions/{$this->id}", ['invited_athlete_ids' => null])
         ->assertJsonPath('data.invited_athlete_ids', [])
         ->assertJsonCount(2, 'data.attendance');
+});
+
+it('gives athletes of one pertemuan different distances (AR-067)', function () {
+    $this->postJson('/api/club/sessions', createSession($this->id, [
+        'round_template_code' => 'horsebow_10m',
+        'athlete_templates' => [['athlete_id' => $this->sari->id, 'round_template_code' => 'horsebow_20m']],
+    ]))->assertOk()
+        ->assertJsonPath('data.invited_athlete_ids', [], 'a distance does not make it invite-only')
+        ->assertJsonPath('data.athlete_templates', [['athlete_id' => $this->sari->id, 'round_template_code' => 'horsebow_20m']])
+        ->assertJsonPath('data.attendance.0.round_template_code', 'horsebow_10m') // Budi: default
+        ->assertJsonPath('data.attendance.0.assigned', false)
+        ->assertJsonPath('data.attendance.1.round_template_code', 'horsebow_20m') // Sari: own
+        ->assertJsonPath('data.attendance.1.assigned', true);
+
+    // Sari starts at 20 m, then moves to 10 m: both sessions are listed, each on its own scale.
+    $at20 = makeSession($this->sari, '2026-11-28', [['5', '4']], 'horsebow_20m');
+    $at10 = makeSession($this->sari, '2026-11-28', [['5', '5', '3']], 'horsebow_10m');
+    $at20->update(['club_session_id' => $this->id]);
+    $this->travel(1)->seconds();
+    $at10->update(['club_session_id' => $this->id, 'created_at' => now()]);
+
+    $this->getJson("/api/club/sessions/{$this->id}")
+        ->assertJsonPath('data.attendance.1.sessions', [
+            ['training_session_id' => $at20->id, 'round_template_code' => 'horsebow_20m', 'total' => 9, 'arrows' => 2, 'score_pct' => 90],
+            ['training_session_id' => $at10->id, 'round_template_code' => 'horsebow_10m', 'total' => 13, 'arrows' => 3, 'score_pct' => 86.7],
+        ])
+        ->assertJsonPath('data.attendance.1.training_session_id', $at10->id);
+
+    // The athlete sees the distance meant for them.
+    Sanctum::actingAs($this->sari->user);
+    $this->getJson('/api/my/club-sessions?from=2026-11-01&to=2026-11-30')->assertJsonPath('data.0.my_round_template_code', 'horsebow_20m');
+    Sanctum::actingAs($this->budi->user);
+    $this->getJson('/api/my/club-sessions?from=2026-11-01&to=2026-11-30')->assertJsonPath('data.0.my_round_template_code', 'horsebow_10m');
+
+    // Validation: members only, catalog templates only; leaving the key out keeps the list, [] clears it.
+    Sanctum::actingAs($this->coach);
+    $outsider = makeAthlete($this->clubB->id);
+    $this->patchJson("/api/club/sessions/{$this->id}", ['athlete_templates' => [['athlete_id' => $outsider->id, 'round_template_code' => 'horsebow_20m']]])
+        ->assertUnprocessable();
+    $this->patchJson("/api/club/sessions/{$this->id}", ['athlete_templates' => [['athlete_id' => $this->budi->id, 'round_template_code' => 'nope']]])
+        ->assertUnprocessable();
+    $this->patchJson("/api/club/sessions/{$this->id}", ['title' => 'x'])->assertJsonCount(1, 'data.athlete_templates');
+    $this->patchJson("/api/club/sessions/{$this->id}", ['athlete_templates' => []])->assertJsonCount(0, 'data.athlete_templates');
 });
