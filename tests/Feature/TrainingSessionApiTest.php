@@ -149,3 +149,62 @@ it('does not write ends into sessions of other athletes', function () {
         ->assertForbidden();
     expect(End::count())->toBe(0);
 });
+
+it('deletes an end on its current version and keeps the history', function () {
+    $this->postJson('/api/training-sessions', $this->body);
+    $url = "/api/training-sessions/{$this->id}/ends/1";
+    $this->putJson($url, ['base_version' => 0, 'arrows' => arrows(['10', '9'])])->assertCreated();
+
+    $this->deleteJson("$url?base_version=1")->assertNoContent();
+
+    $this->getJson("/api/training-sessions/{$this->id}")->assertOk()->assertJsonPath('data.ends', []);
+    $log = ScoreAuditLog::where('action', 'deleted')->sole();
+    expect($log->old_value['arrows'])->toHaveCount(2)
+        ->and($log->new_value)->toBeNull()
+        ->and($log->source)->toBe('api')
+        ->and($log->end?->trashed())->toBeTrue('the deleted end stays reachable from its audit row');
+
+    // A retry after a lost response is harmless, and the number can be recorded again from scratch.
+    $this->deleteJson("$url?base_version=1")->assertNoContent();
+    expect(ScoreAuditLog::where('action', 'deleted')->count())->toBe(1);
+    $this->putJson($url, ['base_version' => 0, 'arrows' => arrows(['9'])])->assertCreated()
+        ->assertJsonPath('data.version', 1);
+});
+
+it('refuses to delete a stale, locked or foreign end', function () {
+    $this->postJson('/api/training-sessions', $this->body);
+    $url = "/api/training-sessions/{$this->id}/ends/1";
+    $this->putJson($url, ['base_version' => 0, 'arrows' => arrows(['10'])]);
+    $this->putJson($url, ['base_version' => 1, 'arrows' => arrows(['9'])]);
+
+    // Another device still shows version 1.
+    $this->deleteJson("$url?base_version=1")->assertConflict()
+        ->assertJsonPath('server_version', 2)
+        ->assertJsonPath('server_end.arrows.0.label', '9');
+    $this->deleteJson($url)->assertUnprocessable()->assertJsonValidationErrors('base_version');
+
+    End::query()->update(['locked_at' => now()]);
+    $this->deleteJson("$url?base_version=2")->assertConflict()
+        ->assertJsonPath('message', 'Rambahan sudah dikunci dan tidak bisa dihapus.');
+
+    $other = makeSession(makeAthlete(), '2026-11-30', [['9']]);
+    $this->deleteJson("/api/training-sessions/{$other->id}/ends/1?base_version=1")->assertForbidden();
+
+    expect(End::count())->toBe(2)->and(End::onlyTrashed()->count())->toBe(0);
+});
+
+it('does not let the old bulk sync bring a deleted end back', function () {
+    $this->postJson('/api/training-sessions', $this->body);
+    $this->putJson("/api/training-sessions/{$this->id}/ends/1", ['base_version' => 0, 'arrows' => arrows(['10'])]);
+    $end = End::sole();
+    $this->deleteJson("/api/training-sessions/{$this->id}/ends/1?base_version=1")->assertNoContent();
+
+    $payload = sessionPayload($this->id, $end->id, 5, ['9'], template: 'horsebow_20m_10ring');
+    $payload['sessions'][0]['date'] = '2026-12-01';
+    $this->postJson('/api/sync/training-sessions', $payload)->assertOk()
+        ->assertJsonPath('accepted_end_ids', [])
+        ->assertJsonPath('conflicts.0.end_id', $end->id)
+        ->assertJsonPath('conflicts.0.server_end', null);
+
+    expect(End::count())->toBe(0)->and(End::withTrashed()->sole()->version)->toBe(1);
+});

@@ -103,3 +103,18 @@ it('never updates a log row', function () {
 
     expect(ScoreAuditLog::sole()->getAttributes())->not->toHaveKey('updated_at');
 });
+
+it('keeps a deleted end in the coach audit trail', function () {
+    $id = (string) Str::uuid7();
+    $this->postJson('/api/training-sessions', ['id' => $id, 'round_template_code' => 'horsebow_20m_10ring', 'date' => '2026-12-06'])
+        ->assertCreated();
+    $this->putJson("/api/training-sessions/$id/ends/1", ['base_version' => 0, 'arrows' => [['idx' => 0, 'label' => '10']]]);
+    $this->deleteJson("/api/training-sessions/$id/ends/1?base_version=1")->assertNoContent();
+
+    Sanctum::actingAs(staff('coach', $this->club));
+    $this->getJson("/api/club/athletes/{$this->athlete->id}/audit-logs")->assertOk()
+        ->assertJsonPath('data.0.action', 'deleted')
+        ->assertJsonPath('data.0.new_value', null)
+        ->assertJsonPath('data.0.old_value.arrows.0.label', '10')
+        ->assertJsonPath('data.1.action', 'created');
+});

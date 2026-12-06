@@ -26,6 +26,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/training-sessions/{session}', [TrainingSessionController::class, 'show'])->whereUuid('session');
     Route::put('/training-sessions/{session}/ends/{number}', [TrainingSessionController::class, 'putEnd'])
         ->whereUuid('session')->whereNumber('number')->middleware('throttle:writes');
+    Route::delete('/training-sessions/{session}/ends/{number}', [TrainingSessionController::class, 'deleteEnd'])
+        ->whereUuid('session')->whereNumber('number')->middleware('throttle:writes');
     Route::delete('/training-sessions/{session}', [TrainingSessionController::class, 'destroy']);
     Route::post('/events', EventController::class)->middleware('throttle:events');
     Route::get('/my/club-sessions', [ClubSessionController::class, 'mine']);

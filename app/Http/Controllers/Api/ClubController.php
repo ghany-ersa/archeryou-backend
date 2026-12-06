@@ -51,7 +51,8 @@ class ClubController extends Controller
     {
         $this->clubAthlete($request, $athlete);
 
-        $ends = End::whereIn('training_session_id', $athlete->trainingSessions()->select('id'))->select('id');
+        // Including deleted ends: their `deleted` rows are part of the history.
+        $ends = End::withTrashed()->whereIn('training_session_id', $athlete->trainingSessions()->select('id'))->select('id');
 
         return ['data' => ScoreAuditLog::whereIn('end_id', $ends)
             ->with('user:id,name')

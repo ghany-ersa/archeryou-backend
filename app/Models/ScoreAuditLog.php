@@ -39,7 +39,8 @@ class ScoreAuditLog extends Model
             'action' => $action,
             'source' => $source,
             'old_value' => $old,
-            'new_value' => $end->snapshot(),
+            // A deleted end has no new value; its last state is in old_value.
+            'new_value' => $action === 'deleted' ? null : $end->snapshot(),
             'reason' => $reason,
         ]);
     }
@@ -57,6 +58,7 @@ class ScoreAuditLog extends Model
 
     public function end(): BelongsTo
     {
-        return $this->belongsTo(End::class);
+        // Deleted ends stay reachable, so their audit rows keep showing in the panel and coach view.
+        return $this->belongsTo(End::class)->withTrashed();
     }
 }

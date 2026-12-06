@@ -146,6 +146,37 @@ class TrainingSessionController extends Controller
         });
     }
 
+    /**
+     * Deletes one end. Like writes, it needs the version being deleted (`?base_version=`), so an end
+     * that changed elsewhere is not removed blindly. The row is soft-deleted and audit-logged; a
+     * repeated request for an end that is already gone succeeds, so a client may retry.
+     */
+    public function deleteEnd(Request $request, string $session, int $number)
+    {
+        $model = $this->ownedSession($request, $session);
+        $base = (int) $request->validate(['base_version' => ['required', 'integer', 'min:1']])['base_version'];
+
+        return DB::transaction(function () use ($model, $number, $base) {
+            TrainingSession::whereKey($model->id)->lockForUpdate()->first();
+            $end = $model->ends()->where('number', $number)->orderByDesc('version')->with('arrows')->first();
+
+            if (! $end) {
+                return response()->noContent();
+            }
+            if ($end->locked_at) {
+                return $this->endConflict($end, 'Rambahan sudah dikunci dan tidak bisa dihapus.');
+            }
+            if ($end->version !== $base) {
+                return $this->endConflict($end, 'Rambahan ini sudah diubah di tempat lain. Data terbaru dari server dipakai.');
+            }
+
+            ScoreAuditLog::record($end, 'deleted', 'api', $end->snapshot());
+            $end->delete();
+
+            return response()->noContent();
+        });
+    }
+
     /** The same write arrived before: the stored end is exactly what this request would produce. */
     private function alreadyApplied(End $end, int $base, array $arrows, EndScorer $scorer): bool
     {
@@ -248,8 +279,15 @@ class TrainingSessionController extends Controller
                 ])->save();
 
                 foreach ($s['ends'] ?? [] as $j => $e) {
-                    $end = End::with('trainingSession:id,athlete_id')->find($e['id']);
+                    $end = End::withTrashed()->with('trainingSession:id,athlete_id')->find($e['id']);
                     abort_if($end && $end->trainingSession->athlete_id != $athlete->id, 403, 'End belongs to another athlete.');
+
+                    // Deleted through the online API: an old app build must not bring it back.
+                    if ($end?->trashed()) {
+                        $conflicts[] = ['end_id' => $end->id, 'server_version' => $end->version, 'server_end' => null];
+
+                        continue;
+                    }
 
                     if ($end && ($end->locked_at || $e['version'] <= $end->version)) {
                         $conflicts[] = [
