@@ -12,6 +12,7 @@ use App\Models\End;
 use App\Models\RoundTemplate;
 use App\Models\ScoreAuditLog;
 use App\Models\TrainingSession;
+use App\Models\User;
 use App\Support\Scoring\EndScorer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -75,7 +76,7 @@ class TrainingSessionController extends Controller
             $athlete = Athlete::findOrFail($request->integer('athlete_id'));
             $catalog = RoundTemplate::catalog($user->club_id);
         } else {
-            $athlete = $this->athlete($request);
+            $athlete = $user->athlete ?? ($this->isCoach($request) ? $this->coachOwnProfile($user) : $this->athlete($request));
             $catalog = RoundTemplate::usableBy($user);
         }
 
@@ -264,6 +265,19 @@ class TrainingSessionController extends Controller
                 'club_session_id' => 'Latihan hanya bisa ditautkan ke pertemuan hari ini.',
             ]);
         }
+    }
+
+    /**
+     * A coach who trains themselves has no athlete row yet, so make one in their club on first use.
+     * `gender` and `birth_year` are required columns the coach never gave us: placeholders, to be
+     * corrected in the admin panel.
+     */
+    private function coachOwnProfile(User $user): Athlete
+    {
+        return Athlete::firstOrCreate(
+            ['user_id' => $user->id],
+            ['club_id' => $user->club_id, 'name' => $user->name, 'gender' => 'M', 'birth_year' => 1990],
+        );
     }
 
     private function isCoach(Request $request): bool

@@ -114,3 +114,16 @@ it('lets an athlete link training to today\'s pertemuan only', function () {
         'round_template_code' => 'horsebow_20m', 'date' => '2026-12-06',
     ])->assertCreated();
 });
+
+it('creates an athlete profile when a coach starts their own session', function () {
+    $id = (string) Str::uuid7();
+    $this->postJson('/api/training-sessions', ['id' => $id, 'round_template_code' => 'horsebow_20m', 'date' => '2026-12-07'])->assertCreated();
+
+    $athlete = $this->coach->refresh()->athlete;
+    expect($athlete)->not->toBeNull()->club_id->toBe($this->club->id);
+    expect(TrainingSession::find($id)->athlete_id)->toBe($athlete->id);
+
+    // A second session reuses the profile.
+    $this->postJson('/api/training-sessions', ['id' => (string) Str::uuid7(), 'round_template_code' => 'horsebow_20m', 'date' => '2026-12-07'])->assertCreated();
+    expect(App\Models\Athlete::where('user_id', $this->coach->id)->count())->toBe(1);
+});
