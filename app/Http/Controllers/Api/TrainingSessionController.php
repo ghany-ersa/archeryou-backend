@@ -33,6 +33,13 @@ class TrainingSessionController extends Controller
         $request->validate(['updated_since' => ['nullable', 'date']]);
         $serverTime = now()->utc()->toIso8601ZuluString();
         $since = $request->query('updated_since');
+
+        // A coach without an own athlete profile has no sessions of their own: an empty list, not a 403.
+        if (! $request->user()->athlete && $this->isCoach($request)) {
+            return TrainingSessionResource::collection(collect())
+                ->additional(['server_time' => $serverTime, 'deleted_ids' => []]);
+        }
+
         $athlete = $this->athlete($request);
 
         $sessions = $athlete->trainingSessions()
