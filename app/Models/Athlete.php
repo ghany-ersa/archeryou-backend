@@ -52,7 +52,7 @@ class Athlete extends Model
 
     protected function casts(): array
     {
-        return ['birth_date' => 'date:Y-m-d'];
+        return ['birth_date' => 'date:Y-m-d', 'leaderboard_hidden' => 'boolean'];
     }
 
     public function user(): BelongsTo
@@ -129,6 +129,15 @@ class Athlete extends Model
     public function attendances(): HasMany
     {
         return $this->hasMany(ClubSessionAttendance::class);
+    }
+
+    /** Below this age a name stays off leaderboards unless the athlete shows it (AR-068). */
+    public const LEADERBOARD_SHOW_AGE = 13;
+
+    /** Whether other athletes see this name on a leaderboard: their own choice, else by age. */
+    public function hiddenOnLeaderboard(): bool
+    {
+        return $this->leaderboard_hidden ?? $this->age() < self::LEADERBOARD_SHOW_AGE;
     }
 
     /** Age by calendar year, not by birthday — the World Archery rule. */

@@ -18,7 +18,7 @@ class TrainingSession extends Model
 
     protected function casts(): array
     {
-        return ['date' => 'date:Y-m-d'];
+        return ['date' => 'date:Y-m-d', 'leaderboard_hidden' => 'boolean'];
     }
 
     public function athlete(): BelongsTo

@@ -16,7 +16,7 @@ class ClubSession extends Model
 
     protected function casts(): array
     {
-        return ['date' => 'date:Y-m-d'];
+        return ['date' => 'date:Y-m-d', 'leaderboard_enabled' => 'boolean'];
     }
 
     public function club(): BelongsTo

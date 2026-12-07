@@ -43,6 +43,7 @@ class ClubSessionController extends Controller
             'title' => $s->title,
             'note' => $s->note,
             'round_template_code' => $s->roundTemplate?->code,
+            'leaderboard_enabled' => $s->leaderboard_enabled,
             'attendance_summary' => $this->summary($s),
             'athletes_scored' => $s->athletes_scored,
         ])];
@@ -166,6 +167,7 @@ class ClubSessionController extends Controller
                 'title' => $s->title,
                 'note' => $s->note,
                 'round_template_code' => $s->roundTemplate?->code,
+                'leaderboard_enabled' => $s->leaderboard_enabled,
                 'my_status' => $mine->status ?? self::DEFAULT_STATUS,
                 // What the coach set for this athlete (AR-067), else the pertemuan's template.
                 'my_round_template_code' => $s->assignments->first()?->roundTemplate?->code ?? $s->roundTemplate?->code,
@@ -198,6 +200,7 @@ class ClubSessionController extends Controller
             'title' => $session->title,
             'note' => $session->note,
             'round_template_code' => $session->roundTemplate?->code,
+            'leaderboard_enabled' => $session->leaderboard_enabled,
             'invited_athlete_ids' => $session->invitedAthletes()->pluck('athletes.id')->sort()->values(),
             'athlete_templates' => $session->assignments->map(fn ($r) => [
                 'athlete_id' => $r->athlete_id, 'round_template_code' => $r->roundTemplate?->code,
@@ -300,6 +303,7 @@ class ClubSessionController extends Controller
             'title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'note' => ['sometimes', 'nullable', 'string'],
             'round_template_code' => ['sometimes', 'nullable', 'string'],
+            'leaderboard_enabled' => ['sometimes', 'boolean'],
             // null or [] = the whole club.
             'invited_athlete_ids' => ['sometimes', 'nullable', 'array'],
             'invited_athlete_ids.*' => ['integer', 'distinct'],
@@ -313,7 +317,7 @@ class ClubSessionController extends Controller
     /** Maps the validated body onto columns, resolving the template against the club catalog. */
     private function attributes(array $data, int $clubId): array
     {
-        $attributes = array_intersect_key($data, array_flip(['date', 'title', 'note']));
+        $attributes = array_intersect_key($data, array_flip(['date', 'title', 'note', 'leaderboard_enabled']));
 
         if (array_key_exists('round_template_code', $data)) {
             $attributes['round_template_id'] = $data['round_template_code'] === null ? null

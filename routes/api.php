@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ClubController;
 use App\Http\Controllers\Api\ClubMembershipController;
 use App\Http\Controllers\Api\ClubSessionController;
 use App\Http\Controllers\Api\EventController;
+use App\Http\Controllers\Api\LeaderboardController;
 use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\Api\MyClubController;
 use App\Http\Controllers\Api\MyRoundTemplateController;
@@ -60,6 +61,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/club/join-code', [ClubMembershipController::class, 'joinCode']);
     Route::post('/club/join-code/rotate', [ClubMembershipController::class, 'rotateJoinCode'])->middleware('throttle:writes');
     Route::patch('/club/join-code', [ClubMembershipController::class, 'updateJoinCode'])->middleware('throttle:writes');
+    // Pertemuan leaderboard (AR-068).
+    Route::get('/club-sessions/{clubSession}/leaderboard', [LeaderboardController::class, 'show']);
+    Route::post('/club/sessions/{clubSession}/leaderboard/hidden', [LeaderboardController::class, 'hide'])->middleware('throttle:writes');
+    Route::patch('/my/leaderboard', [LeaderboardController::class, 'preference'])->middleware('throttle:writes');
     Route::get('/club/sessions', [ClubSessionController::class, 'index']);
     Route::post('/club/sessions', [ClubSessionController::class, 'store']);
     Route::get('/club/sessions/{clubSession}', [ClubSessionController::class, 'show']);

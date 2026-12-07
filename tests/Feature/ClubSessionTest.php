@@ -217,7 +217,7 @@ it('lets an athlete read their own pertemuan list read-only', function () {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0', [
             'id' => $this->id, 'date' => '2026-11-28', 'title' => 'Latihan Rutin', 'note' => null,
-            'round_template_code' => 'horsebow_20m_10ring', 'my_status' => 'late',
+            'round_template_code' => 'horsebow_20m_10ring', 'leaderboard_enabled' => false, 'my_status' => 'late',
             'my_round_template_code' => 'horsebow_20m_10ring', 'my_coach_note' => 'Terlambat 10 menit',
             'my_training_session_id' => $sessionId,
         ]);
