@@ -84,3 +84,33 @@ it('returns an empty list for a coach without an athlete profile', function () {
 it('returns an empty pertemuan list for a coach without an athlete profile', function () {
     $this->getJson('/api/my/club-sessions')->assertOk()->assertExactJson(['data' => []]);
 });
+
+it('lets an athlete link training to today\'s pertemuan only', function () {
+    $this->travelTo('2026-12-08 01:00:00'); // 08:00 WIB
+    $today = ClubSession::create(['id' => (string) Str::uuid7(), 'club_id' => $this->club->id, 'date' => '2026-12-08']);
+    $past = ClubSession::create(['id' => (string) Str::uuid7(), 'club_id' => $this->club->id, 'date' => '2026-12-06']);
+    Sanctum::actingAs($this->budi->user);
+    $start = fn (string $pertemuan, string $date) => $this->postJson('/api/training-sessions', [
+        'id' => (string) Str::uuid7(), 'round_template_code' => 'horsebow_20m', 'date' => $date, 'club_session_id' => $pertemuan,
+    ]);
+
+    $start($today->id, '2026-12-08')->assertCreated();
+    $start($past->id, '2026-12-06')->assertUnprocessable()
+        ->assertJsonPath('errors.club_session_id.0', 'Latihan hanya bisa ditautkan ke pertemuan hari ini.');
+    $start($past->id, '2026-12-08')->assertUnprocessable()->assertJsonValidationErrors('club_session_id');
+    // Training without a pertemuan keeps any date.
+    $this->postJson('/api/training-sessions', ['id' => (string) Str::uuid7(), 'round_template_code' => 'horsebow_20m', 'date' => '2026-12-01'])
+        ->assertCreated();
+
+    // 06:00 WIB is still yesterday on the UTC server: the athlete's today counts.
+    $this->travelTo('2026-12-08 23:00:00');
+    $tomorrow = ClubSession::create(['id' => (string) Str::uuid7(), 'club_id' => $this->club->id, 'date' => '2026-12-09']);
+    $start($tomorrow->id, '2026-12-09')->assertCreated();
+
+    // A coach may still fill in a pertemuan that is over (AR-017).
+    Sanctum::actingAs($this->coach);
+    $this->postJson('/api/training-sessions', [
+        'id' => (string) Str::uuid7(), 'athlete_id' => $this->budi->id, 'club_session_id' => $past->id,
+        'round_template_code' => 'horsebow_20m', 'date' => '2026-12-06',
+    ])->assertCreated();
+});

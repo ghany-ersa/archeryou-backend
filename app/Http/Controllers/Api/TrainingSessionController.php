@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\EndResource;
 use App\Http\Resources\TrainingSessionResource;
 use App\Models\Athlete;
+use App\Models\ClubSession;
 use App\Models\End;
 use App\Models\RoundTemplate;
 use App\Models\ScoreAuditLog;
@@ -85,6 +86,10 @@ class TrainingSessionController extends Controller
             'date' => ['required', 'date_format:Y-m-d'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        if (! $coach && isset($data['club_session_id'])) {
+            $this->ensureTodaysPertemuan($data['club_session_id'], $data['date']);
+        }
 
         $existing = TrainingSession::withTrashed()->find($data['id']);
         if ($existing) {
@@ -241,6 +246,24 @@ class TrainingSessionController extends Controller
         );
 
         return $session;
+    }
+
+    /**
+     * An athlete links training only to today's pertemuan, not to one already past. "Today" is the
+     * athlete's: the server runs on UTC while clubs are on WIB to WIT, so the pertemuan must fall on
+     * the training date the app sends, and that date must be within a day of the server's. Coaches
+     * filling in a past pertemuan (AR-017) do not come through here.
+     */
+    private function ensureTodaysPertemuan(string $clubSessionId, string $date): void
+    {
+        $pertemuan = ClubSession::find($clubSessionId)?->date?->toDateString();
+        $today = now()->startOfDay();
+        $local = Carbon::parse($date)->startOfDay();
+        if ($pertemuan !== $date || $local->lt($today->copy()->subDay()) || $local->gt($today->copy()->addDay())) {
+            throw ValidationException::withMessages([
+                'club_session_id' => 'Latihan hanya bisa ditautkan ke pertemuan hari ini.',
+            ]);
+        }
     }
 
     private function isCoach(Request $request): bool
