@@ -80,3 +80,7 @@ it('keeps coaches to their own members, pertemuan and catalog', function () {
 it('returns an empty list for a coach without an athlete profile', function () {
     $this->getJson('/api/training-sessions')->assertOk()->assertJsonPath('data', [])->assertJsonPath('deleted_ids', []);
 });
+
+it('returns an empty pertemuan list for a coach without an athlete profile', function () {
+    $this->getJson('/api/my/club-sessions')->assertOk()->assertExactJson(['data' => []]);
+});

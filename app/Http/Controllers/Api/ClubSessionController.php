@@ -130,7 +130,14 @@ class ClubSessionController extends Controller
     /** Read-only list for the athlete's own profile; attendance stays the coach's call. */
     public function mine(Request $request)
     {
-        $athlete = $request->user()->athlete ?? abort(403, 'User has no athlete profile.');
+        $user = $request->user();
+
+        // A coach without an own athlete profile attends no pertemuan: an empty list, not a 403.
+        if (! $user->athlete && $user->hasRole('coach', 'club_admin') && $user->club_id !== null) {
+            return ['data' => []];
+        }
+
+        $athlete = $user->athlete ?? abort(403, 'User has no athlete profile.');
         [$from, $to] = $this->range($request);
 
         $sessions = ClubSession::where('club_id', $athlete->club_id)
