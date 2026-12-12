@@ -129,7 +129,7 @@ it('lets a club-less athlete record a session with a global template', function 
 
 it('answers malformed input with a validation error', function () {
     $this->postJson('/api/auth/register', registration(['phone' => ['0812']]))->assertUnprocessable();
-    $this->postJson('/api/auth/login', ['email' => ['a'], 'password' => 'x', 'device_name' => 'test'])->assertUnprocessable();
+    $this->postJson('/api/auth/login', ['phone' => ['a'], 'password' => 'x', 'device_name' => 'test'])->assertUnprocessable();
 });
 
 it('shows a division-less athlete to coaches and in the panel', function () {

@@ -28,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Phone numbers are guessable, so password attempts are capped per account and address.
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by(
-            (Phone::normalize($request->input('phone')) ?? mb_strtolower(json_encode($request->input('email')))).'|'.$request->ip()
+            (Phone::normalize($request->input('phone')) ?? 'invalid').'|'.$request->ip()
         ));
 
         // Sync is batched and retried with backoff, so a healthy device never comes close.

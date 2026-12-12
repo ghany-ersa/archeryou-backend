@@ -59,22 +59,20 @@ class AuthController extends Controller
         return response()->json($this->session($user->refresh(), $data['device_name']), 201);
     }
 
-    /** By phone number, or by email for accounts an admin created. */
+    /** By phone number only; email is just for the admin panel. */
     public function login(Request $request)
     {
         $data = $request->validate([
-            'email' => ['required_without:phone', 'email'],
-            'phone' => ['required_without:email', 'string'],
+            'phone' => ['required', 'string'],
             'password' => ['required', 'string'],
             'device_name' => ['required', 'string', 'max:255'],
-        ]);
+        ], ['required' => 'Nomor telepon dan kata sandi wajib diisi.']);
 
-        $field = isset($data['phone']) ? 'phone' : 'email';
-        $value = $field === 'phone' ? Phone::normalize($data['phone']) : $data['email'];
-        $user = $value === null ? null : User::where($field, $value)->first();
+        $phone = Phone::normalize($data['phone']);
+        $user = $phone === null ? null : User::where('phone', $phone)->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([$field => __('auth.failed')]);
+            throw ValidationException::withMessages(['phone' => 'Nomor telepon atau kata sandi salah.']);
         }
 
         return $this->session($user, $data['device_name']);

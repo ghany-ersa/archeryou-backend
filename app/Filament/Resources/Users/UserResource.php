@@ -43,13 +43,15 @@ class UserResource extends Resource
                     ->required(),
                 TextInput::make('email')
                     ->email()
-                    // Self-registered athletes sign in with a phone number instead.
-                    ->required(fn (Get $get) => blank($get('phone')))
+                    // Only the panel signs in with email: every role but athlete and coach may use it.
+                    ->required(fn (Get $get) => in_array($get('role'), ['admin', 'club_admin'], true) || blank($get('phone')))
                     ->dehydrateStateUsing(fn (?string $state) => $state ?: null)
                     ->unique(ignoreRecord: true),
                 TextInput::make('phone')
                     ->label('Nomor telepon')
                     ->tel()
+                    // The app signs in by phone, so everyone except platform admins needs one.
+                    ->required(fn (Get $get) => $get('role') !== 'admin')
                     ->live(onBlur: true)
                     ->rule(fn (?User $record) => function (string $attribute, mixed $value, Closure $fail) use ($record) {
                         $phone = Phone::normalize($value);
